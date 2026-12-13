@@ -1,18 +1,18 @@
 import {
-  Table, Button, Typography, Space, Tooltip, Popconfirm,
+  Table, Button, Typography, Space, Popconfirm,
   message, Drawer, Divider, Badge, Empty, Input, Tabs, Tag, Alert,
-  Form, Modal, DatePicker, Select, List, Popconfirm as Pop, InputNumber, Switch, Radio
+  Form, Modal, DatePicker, Select, List, Switch,
 } from 'antd'
 import {
   CheckCircleOutlined, CloseCircleOutlined, SearchOutlined, FileTextOutlined,
   WarningOutlined, ClockCircleOutlined, FilePdfOutlined, EditOutlined,
   BellOutlined, DeleteOutlined, PlusOutlined, FileProtectOutlined, EuroOutlined,
-  CreditCardOutlined, RollbackOutlined,
+  CreditCardOutlined, RollbackOutlined, ClearOutlined, CarOutlined,
 } from '@ant-design/icons'
 import RelancePDF from '../components/pdf/RelancePDF'
 import AvoirPDF from '../components/pdf/AvoirPDF'
 import { useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
 import { pdf } from '@react-pdf/renderer'
 import api from '../api/axios'
@@ -21,6 +21,12 @@ import { useSettings } from '../context/SettingsContext'
 import FacturePDF from '../components/pdf/FacturePDF'
 import FactureHulioPDF from '../components/pdf/FactureHulioPDF'
 import FactureHulioSimplePDF from '../components/pdf/FactureHulioSimplePDF'
+import RowActions from '../components/RowActions'
+import PageEnTete from '../components/PageEnTete'
+import PaiementModal from '../components/PaiementModal'
+import AvoirModal from '../components/AvoirModal'
+import useActionUrl from '../hooks/useActionUrl'
+import usePersistentState from '../hooks/usePersistentState'
 
 const isHulio = (f) => f?.type_facture === 'hulio'
 
@@ -35,6 +41,7 @@ const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100
 const { Title, Text } = Typography
 
 const PAGE_SIZE   = 50
+const ONGLETS     = ['toutes', 'impayes', 'retard']
 const statutColor = { émise: 'processing', payée: 'success', annulée: 'error' }
 const statutLabel = { émise: 'Émise', payée: 'Payée', annulée: 'Annulée' }
 
@@ -46,25 +53,56 @@ const niveauConfig = {
 }
 
 function RetardTag({ jours, niveau }) {
-  if (jours <= 0) return <Text type="secondary" style={{ fontSize: 12 }}>{Math.abs(jours)}j restants</Text>
+  if (jours <= 0) return <Text type="secondary" style={{ fontSize: 14 }}>{Math.abs(jours)}j restants</Text>
   const cfg = niveauConfig[niveau] || niveauConfig.normal
   return (
-    <Tag style={{ background: cfg.color, color: cfg.text, border: 'none', fontWeight: 600 }}>
+    <Tag style={{ background: cfg.color, color: cfg.text, border: 'none', fontWeight: 600, fontSize: 14 }}>
       {jours}j de retard
     </Tag>
   )
 }
 
-export default function Factures() {
-  const [factures, setFactures] = useState([])
-  const [total, setTotal]       = useState(0)
-  const [page, setPage]         = useState(1)
-  const [loading, setLoading]   = useState(false)
+// Textes de confirmation en français simple (conséquence expliquée)
+const confirmMarquerPayee = (f) => ({
+  titre: `Marquer la facture ${f.numero} comme payée ?`,
+  texte: "Elle sortira des impayés sans qu'aucun paiement soit enregistré. "
+    + 'Pour noter un règlement reçu (date, mode, montant), utilisez plutôt « Encaisser ».',
+  okText: 'Oui, marquer payée',
+})
+const confirmAnnuler = (f) => ({
+  titre: `Annuler la facture ${f.numero} ?`,
+  texte: (isHulio(f)
+    ? ''
+    : 'Le stock des produits livrés sera remis à jour et le bon de livraison repassera au statut « Validé ». ')
+    + 'La facture restera visible avec la mention « Annulée ». '
+    + "Ce n'est pas possible si des paiements sont enregistrés : supprimez-les d'abord.",
+  okText: 'Oui, annuler la facture',
+})
+const confirmSupprimer = (f) => ({
+  titre: `Supprimer définitivement la facture ${f.numero} ?`,
+  texte: 'Elle disparaîtra de la liste. Cette action ne peut pas être défaite.',
+  okText: 'Oui, supprimer',
+})
+const confirmReouvrir = (f) => ({
+  titre: `Remettre la facture ${f.numero} à payer ?`,
+  texte: 'Elle ne sera plus considérée comme payée et reviendra dans les impayés.',
+  okText: 'Oui, remettre à payer',
+})
 
-  const [search, setSearch]             = useState('')
-  const [onglet, setOnglet]             = useState('toutes')
-  const [filterStatut, setFilterStatut] = useState(null)
-  const [filterClient, setFilterClient] = useState(null)
+export default function Factures() {
+  const navigate = useNavigate()
+  const [page, setPage] = useState(1)
+
+  // Choix mémorisés pour la page (onglet + filtres) ; la recherche texte ne l'est pas
+  const [ongletStocke, setOnglet]       = usePersistentState('factures:onglet', 'toutes')
+  const [filterStatut, setFilterStatut] = usePersistentState('factures:statut', null)
+  const [filterClient, setFilterClient] = usePersistentState('factures:client', null)
+  const onglet = ONGLETS.includes(ongletStocke) ? ongletStocke : 'toutes'
+
+  const [search, setSearch]   = useState('')  // texte saisi
+  const [searchQ, setSearchQ] = useState('')  // texte envoyé au serveur (après 400 ms)
+  const [version, setVersion] = useState(0)   // +1 → rechargement de la liste et des impayés
+  const recharger = () => setVersion(v => v + 1)
 
   const [clients, setClients]   = useState([])
   const [produits, setProduits] = useState([])
@@ -77,6 +115,7 @@ export default function Factures() {
   const [selected, setSelected]     = useState(null)
   const [selectedBL, setSelectedBL] = useState(null)
   const [blLoading, setBlLoading]   = useState(false)
+  const detailIdRef = useRef(null) // facture affichée dans le tiroir (évite les réponses périmées)
 
   const [editModal, setEditModal]     = useState(false)
   const [editingFact, setEditingFact] = useState(null)
@@ -90,85 +129,70 @@ export default function Factures() {
   const [relSubmitting, setRelSubmitting] = useState(false)
   const [relForm] = Form.useForm()
 
-  const [avoirs, setAvoirs]               = useState([])
-  const [avoirLoading, setAvoirLoading]   = useState(false)
-  const [paiements, setPaiements]         = useState([])
-  const [paiLoading, setPaiLoading]       = useState(false)
-  const [paiModal, setPaiModal]           = useState(false)
-  const [paiSubmitting, setPaiSubmitting] = useState(false)
-  const [paiForm] = Form.useForm()
-  const [avoirModal, setAvoirModal]       = useState(false)
-  const [avoirSubmitting, setAvoirSubmitting] = useState(false)
-  const [avoirForm] = Form.useForm()
+  const [avoirs, setAvoirs]             = useState([])
+  const [avoirLoading, setAvoirLoading] = useState(false)
+  const [paiements, setPaiements]       = useState([])
+  const [paiLoading, setPaiLoading]     = useState(false)
+
+  // Fenêtres partagées : paiement et avoir ({ open, facture })
+  const [paiFenetre, setPaiFenetre]     = useState({ open: false, facture: null })
+  const [avoirFenetre, setAvoirFenetre] = useState({ open: false, facture: null })
 
   const [pdfLoadingIds, setPdfLoadingIds] = useState(new Set())
   const searchTimer = useRef(null)
 
-  // Sync selected facture when list refreshes (e.g. after payment auto-marks it payée)
-  useEffect(() => {
-    if (!selected || factures.length === 0) return
-    const updated = factures.find(f => f.id === selected.id)
-    if (updated && updated.statut !== selected.statut) setSelected(updated)
-  }, [factures])
-
-  // Clients, produits et impayés chargés une seule fois
+  // ── Chargements ────────────────────────────────────────────────────────────
+  // Clients et produits chargés une seule fois
   useEffect(() => {
     api.get('/clients').then(r => setClients(r.data)).catch(() => {})
     api.get('/produits').then(r => setProduits(r.data)).catch(() => {})
-    loadImpayes()
   }, [])
 
-  const loadImpayes = async () => {
-    try {
-      const r = await api.get('/factures/impayes')
-      setImpayes(r.data)
-    } catch {
-      setImpayes([])
-    }
-  }
+  // Impayés (bandeau, onglets, couleurs des lignes)
+  useEffect(() => {
+    let annule = false
+    api.get('/factures/impayes')
+      .then(r => { if (!annule) setImpayes(r.data) })
+      .catch(() => { if (!annule) setImpayes([]) })
+    return () => { annule = true }
+  }, [version])
 
-  const loadFactures = async (pg, statut, clientId, q, tab) => {
-    setLoading(true)
-    try {
-      const params = { skip: (pg - 1) * PAGE_SIZE, limit: PAGE_SIZE }
-      // Le filtre onglet se traduit en filtre statut si pas de filtre manuel
-      const effectifStatut = statut ?? (tab === 'impayes' ? 'émise' : null)
-      if (effectifStatut) params.statut    = effectifStatut
-      if (clientId)       params.client_id = clientId
-      if (q)              params.q         = q
-      const r = await api.get('/factures', { params })
-      setFactures(r.data.items)
-      setTotal(r.data.total)
-    } catch {
-      setFactures([])
-      setTotal(0)
-    } finally {
-      setLoading(false)
-    }
-  }
+  // Liste paginée : rechargée quand la page, un filtre, l'onglet ou la version changent.
+  // Seule la réponse correspondant à la demande courante est retenue.
+  const cleListe = JSON.stringify([page, filterStatut, filterClient, searchQ, onglet, version])
+  const [resultat, setResultat] = useState({ cle: null, items: [], total: 0 })
+  useEffect(() => {
+    let annule = false
+    const params = { skip: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE }
+    // Le filtre onglet se traduit en filtre statut si pas de filtre manuel
+    const effectifStatut = filterStatut ?? (onglet === 'impayes' ? 'émise' : null)
+    if (effectifStatut) params.statut    = effectifStatut
+    if (filterClient)   params.client_id = filterClient
+    if (searchQ)        params.q         = searchQ
+    api.get('/factures', { params })
+      .then(r => { if (!annule) setResultat({ cle: cleListe, items: r.data.items, total: r.data.total }) })
+      .catch(() => { if (!annule) setResultat({ cle: cleListe, items: [], total: 0 }) })
+    return () => { annule = true }
+  }, [cleListe]) // eslint-disable-line react-hooks/exhaustive-deps -- cleListe résume toutes les dépendances
+  const loading  = resultat.cle !== cleListe
+  const factures = resultat.items
+  const total    = resultat.total
 
-  // Chargement initial
-  useEffect(() => { loadFactures(1, null, null, '', 'toutes') }, [])
-
+  // ── Filtres ────────────────────────────────────────────────────────────────
   const handleOngletChange = (tab) => {
+    // "retard" : filtre côté client sur les impayés ; "impayes" : statut=émise côté serveur
     setOnglet(tab)
     setPage(1)
-    // Pour l'onglet "retard", on filtre côté client sur les impayés (déjà chargés)
-    // Pour "impayes", on passe statut=émise au backend
-    // Pour "toutes", pas de filtre statut lié à l'onglet
-    loadFactures(1, filterStatut, filterClient, search, tab)
   }
 
   const handleStatutChange = (val) => {
-    setFilterStatut(val)
+    setFilterStatut(val ?? null)
     setPage(1)
-    loadFactures(1, val, filterClient, search, onglet)
   }
 
   const handleClientChange = (val) => {
-    setFilterClient(val)
+    setFilterClient(val ?? null)
     setPage(1)
-    loadFactures(1, filterStatut, val, search, onglet)
   }
 
   const handleSearchChange = (val) => {
@@ -176,14 +200,19 @@ export default function Factures() {
     clearTimeout(searchTimer.current)
     searchTimer.current = setTimeout(() => {
       setPage(1)
-      loadFactures(1, filterStatut, filterClient, val, onglet)
+      setSearchQ(val)
     }, 400)
   }
 
-  const handlePageChange = (pg) => {
-    setPage(pg)
-    loadFactures(pg, filterStatut, filterClient, search, onglet)
+  const effacerFiltres = () => {
+    clearTimeout(searchTimer.current)
+    setSearch('')
+    setSearchQ('')
+    setFilterStatut(null)
+    setFilterClient(null)
+    setPage(1)
   }
+  const filtresActifs = !!(search || filterStatut || filterClient)
 
   // Pour l'onglet "retard", filtre côté client sur les impayés (volume borné : que les "émise")
   const displayedFactures = onglet === 'retard'
@@ -193,7 +222,9 @@ export default function Factures() {
       })
     : factures
 
+  // ── Détail (tiroir) ────────────────────────────────────────────────────────
   const openDrawer = async (facture) => {
+    detailIdRef.current = facture.id
     setSelected(facture)
     setSelectedBL(null)
     setRelances([])
@@ -211,29 +242,71 @@ export default function Factures() {
         api.get(`/factures/${facture.id}/avoirs`),
         api.get(`/factures/${facture.id}/paiements`),
       ])
+      if (detailIdRef.current !== facture.id) return
       setSelectedBL(blRes.data)
       setRelances(relRes.data)
       setAvoirs(avoirRes.data)
       setPaiements(paiRes.data)
     } catch {
-      setSelectedBL(null)
+      if (detailIdRef.current === facture.id) setSelectedBL(null)
     } finally {
-      setBlLoading(false)
-      setRelLoading(false)
-      setAvoirLoading(false)
-      setPaiLoading(false)
+      if (detailIdRef.current === facture.id) {
+        setBlLoading(false)
+        setRelLoading(false)
+        setAvoirLoading(false)
+        setPaiLoading(false)
+      }
     }
   }
 
-  // Ouverture directe d'une facture depuis une autre page (ex : Suivi Hulio)
-  const location = useLocation()
-  useEffect(() => {
-    const id = location.state?.openFactureId
-    if (!id) return
-    window.history.replaceState({}, '')
-    api.get(`/factures/${id}`).then(r => openDrawer(r.data)).catch(() => message.error('Facture introuvable'))
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const fermerDrawer = () => {
+    detailIdRef.current = null
+    setDrawer(false)
+  }
 
+  // Après une action sur une facture : liste, impayés, badge global, et tiroir s'il l'affiche
+  const apresChangement = async (factureId) => {
+    recharger()
+    refreshImpayes()
+    if (factureId == null || detailIdRef.current !== factureId) return
+    try {
+      const [f, av, pa, rel] = await Promise.all([
+        api.get(`/factures/${factureId}`),
+        api.get(`/factures/${factureId}/avoirs`),
+        api.get(`/factures/${factureId}/paiements`),
+        api.get(`/factures/${factureId}/relances`),
+      ])
+      if (detailIdRef.current !== factureId) return
+      setSelected(f.data)
+      setAvoirs(av.data)
+      setPaiements(pa.data)
+      setRelances(rel.data)
+    } catch {
+      /* le tiroir garde l'affichage précédent */
+    }
+  }
+
+  // Ouverture directe : ?ouvrir=<id>, ?onglet=impayes, ancien state openFactureId (Suivi Hulio)
+  useActionUrl({
+    pret: true,
+    onParams: (params) => {
+      if (ONGLETS.includes(params.onglet)) {
+        // On montre l'onglet demandé tel quel : les filtres mémorisés ne doivent pas le masquer
+        clearTimeout(searchTimer.current)
+        setSearch('')
+        setSearchQ('')
+        setFilterStatut(null)
+        setFilterClient(null)
+        setOnglet(params.onglet)
+        setPage(1)
+      }
+    },
+    onOuvrir: (id) => {
+      api.get(`/factures/${id}`).then(r => openDrawer(r.data)).catch(() => message.error('Facture introuvable'))
+    },
+  })
+
+  // ── Relances ───────────────────────────────────────────────────────────────
   const openRelanceModal = (facture) => {
     setRelModalFact(facture)
     relForm.setFieldsValue({ date: dayjs(), notes: '' })
@@ -249,12 +322,12 @@ export default function Factures() {
         date:  values.date.format('YYYY-MM-DD'),
         notes: values.notes || null,
       })
-      message.success('Relance enregistrée')
+      message.success(`Relance enregistrée pour la facture ${relModalFact.numero}`)
       setRelModal(false)
       relForm.resetFields()
-      if (drawer && selected?.id === factId) {
+      if (detailIdRef.current === factId) {
         const r = await api.get(`/factures/${factId}/relances`)
-        setRelances(r.data)
+        if (detailIdRef.current === factId) setRelances(r.data)
       }
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
@@ -308,100 +381,32 @@ export default function Factures() {
     const paye      = arrondi(paiements.reduce((s, p) => s + Number(p.montant), 0))
     return { ttc, avoirsHT, avoirsTTC, net, paye, solde: Math.max(0, arrondi(net - paye)) }
   }
-  const tauxSelected = () => Number(selected?.taux_tva) || 0
-  const versHT  = (ttc) => ttc / (1 + tauxSelected() / 100)
-  const versTTC = (ht)  => ht * (1 + tauxSelected() / 100)
 
-  const openAvoirModal = () => {
-    // Saisie HT par défaut : on préremplit avec le solde disponible ramené en HT
-    const { solde } = montantsSelected()
-    avoirForm.setFieldsValue({ date: dayjs(), saisie_ttc: false, montant: +versHT(solde).toFixed(2), motif: 'annulation', notes: '' })
-    setAvoirModal(true)
+  // ── Paiements et avoirs (fenêtres partagées) ───────────────────────────────
+  // Depuis la liste : le solde est recalculé par la fenêtre ; depuis le tiroir : solde déjà connu
+  const ouvrirPaiement = (facture, solde) => {
+    setPaiFenetre({
+      open: true,
+      facture: { id: facture.id, numero: facture.numero, montant_ttc: facture.montant_ttc, solde },
+    })
   }
-
-  // Bascule HT ↔ TTC : on convertit le montant déjà saisi pour garder la même valeur
-  const onAvoirValuesChange = (changed, all) => {
-    if (!('saisie_ttc' in changed) || all.montant == null) return
-    const converti = changed.saisie_ttc ? versTTC(all.montant) : versHT(all.montant)
-    avoirForm.setFieldsValue({ montant: +converti.toFixed(2) })
-  }
-
-  const submitAvoir = async (values) => {
-    if (!selected) return
-    setAvoirSubmitting(true)
-    try {
-      await api.post(`/factures/${selected.id}/avoirs`, {
-        date:       values.date.format('YYYY-MM-DD'),
-        montant:    values.montant,
-        saisie_ttc: values.saisie_ttc === true,
-        motif:      values.motif,
-        notes:      values.notes || null,
-      })
-      message.success('Avoir émis')
-      setAvoirModal(false)
-      avoirForm.resetFields()
-      const r = await api.get(`/factures/${selected.id}/avoirs`)
-      setAvoirs(r.data)
-      loadImpayes()
-      refreshImpayes()
-    } catch (e) {
-      message.error(e.response?.data?.detail || 'Erreur')
-    } finally {
-      setAvoirSubmitting(false)
-    }
-  }
+  const ouvrirAvoir = (facture) => setAvoirFenetre({ open: true, facture: { id: facture.id, numero: facture.numero } })
 
   const deleteAvoir = async (avoirId) => {
     try {
       await api.delete(`/avoirs/${avoirId}`)
-      setAvoirs(prev => prev.filter(a => a.id !== avoirId))
-      message.success('Avoir supprimé')
-      loadImpayes()
-      refreshImpayes()
+      message.success('Avoir supprimé — le montant est de nouveau dû')
+      await apresChangement(selected?.id)
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
-    }
-  }
-
-  const openPaiModal = () => {
-    const { solde } = montantsSelected()
-    paiForm.setFieldsValue({ date: dayjs(), mode: 'virement', montant: +solde.toFixed(2), notes: '' })
-    setPaiModal(true)
-  }
-
-  const submitPaiement = async (values) => {
-    if (!selected) return
-    setPaiSubmitting(true)
-    try {
-      await api.post(`/factures/${selected.id}/paiements`, {
-        date:    values.date.format('YYYY-MM-DD'),
-        montant: values.montant,
-        mode:    values.mode,
-        notes:   values.notes || null,
-      })
-      message.success('Paiement enregistré')
-      setPaiModal(false)
-      paiForm.resetFields()
-      const r = await api.get(`/factures/${selected.id}/paiements`)
-      setPaiements(r.data)
-      loadFactures(page, filterStatut, filterClient, search, onglet)
-      loadImpayes()
-      refreshImpayes()
-    } catch (e) {
-      message.error(e.response?.data?.detail || 'Erreur')
-    } finally {
-      setPaiSubmitting(false)
     }
   }
 
   const deletePaiement = async (paiementId) => {
     try {
       await api.delete(`/paiements/${paiementId}`)
-      setPaiements(prev => prev.filter(p => p.id !== paiementId))
-      message.success('Paiement supprimé')
-      loadFactures(page, filterStatut, filterClient, search, onglet)
-      loadImpayes()
-      refreshImpayes()
+      message.success('Paiement supprimé — le reste à payer a été mis à jour')
+      await apresChangement(selected?.id)
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
@@ -428,6 +433,7 @@ export default function Factures() {
     }
   }
 
+  // ── Modification, statuts, suppression ─────────────────────────────────────
   const openEdit = (facture) => {
     setEditingFact(facture)
     editForm.setFieldsValue({
@@ -448,9 +454,9 @@ export default function Factures() {
         notes: values.notes || null,
         tva_incluse: values.tva_incluse ?? false,
       })
-      message.success('Facture modifiée')
+      message.success(`Facture ${editingFact.numero} modifiée`)
       setEditModal(false)
-      loadFactures(page, filterStatut, filterClient, search, onglet)
+      await apresChangement(editingFact.id)
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     } finally {
@@ -458,52 +464,44 @@ export default function Factures() {
     }
   }
 
-  const marquerPayee = async (id) => {
+  const marquerPayee = async (facture) => {
     try {
-      await api.put(`/factures/${id}/statut`, { statut: 'payée' })
-      message.success('Facture marquée comme payée')
-      loadFactures(page, filterStatut, filterClient, search, onglet)
-      loadImpayes()
-      refreshImpayes()
+      await api.put(`/factures/${facture.id}/statut`, { statut: 'payée' })
+      message.success(`Facture ${facture.numero} enregistrée comme payée`)
+      await apresChangement(facture.id)
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
   }
 
-  const annuler = async (id) => {
+  const annuler = async (facture) => {
     try {
-      await api.put(`/factures/${id}/statut`, { statut: 'annulée' })
-      message.success('Facture annulée — stock restauré')
-      loadFactures(page, filterStatut, filterClient, search, onglet)
-      loadImpayes()
-      refreshImpayes()
+      await api.put(`/factures/${facture.id}/statut`, { statut: 'annulée' })
+      message.success(isHulio(facture)
+        ? `Facture ${facture.numero} annulée`
+        : `Facture ${facture.numero} annulée — le stock des produits a été remis à jour`)
+      await apresChangement(facture.id)
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
   }
 
-  const reouvrir = async (id) => {
+  const reouvrir = async (facture) => {
     try {
-      await api.put(`/factures/${id}/statut`, { statut: 'émise' })
-      message.success('Facture remise en émise')
-      loadFactures(page, filterStatut, filterClient, search, onglet)
-      loadImpayes()
-      refreshImpayes()
-      if (drawer && selected?.id === id) {
-        const updated = await api.get(`/factures/${id}`)
-        setSelected(updated.data)
-      }
+      await api.put(`/factures/${facture.id}/statut`, { statut: 'émise' })
+      message.success(`Facture ${facture.numero} remise à payer`)
+      await apresChangement(facture.id)
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
   }
 
-  const deleteFacture = async (id) => {
+  const deleteFacture = async (facture) => {
     try {
-      await api.delete(`/factures/${id}`)
-      message.success('Facture supprimée')
-      setDrawer(false)
-      loadFactures(page, filterStatut, filterClient, search, onglet)
+      await api.delete(`/factures/${facture.id}`)
+      message.success(`Facture ${facture.numero} supprimée définitivement`)
+      if (detailIdRef.current === facture.id) fermerDrawer()
+      recharger()
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
@@ -561,12 +559,56 @@ export default function Factures() {
     return ''
   }
 
+  // ── Actions d'une ligne : 2 visibles max, le reste dans « Plus ⋯ » ──────────
+  const actionsLigne = (record) => {
+    const pdfEnCours = pdfLoadingIds.has(record.id)
+    const itemPdf = {
+      key: 'pdf', label: pdfEnCours ? 'PDF…' : 'PDF', icon: <FilePdfOutlined />,
+      disabled: pdfEnCours, onClick: () => downloadFacturePDF(record),
+    }
+    const itemPdfSimple = isHulio(record) && {
+      key: 'pdf-simple', label: 'PDF simplifié (officine)', icon: <FileTextOutlined />,
+      onClick: () => downloadFacturePDF(record, true),
+    }
+    const itemAvoir = record.statut !== 'annulée' && {
+      key: 'avoir', label: 'Créer un avoir', icon: <FileProtectOutlined />, onClick: () => ouvrirAvoir(record),
+    }
+
+    if (record.statut === 'émise') {
+      return {
+        principales: [
+          { key: 'encaisser', label: 'Encaisser', icon: <CreditCardOutlined />, primary: true, onClick: () => ouvrirPaiement(record) },
+          itemPdf,
+        ],
+        autres: [
+          { key: 'relance', label: 'Enregistrer une relance', icon: <BellOutlined />, onClick: () => openRelanceModal(record) },
+          itemAvoir,
+          { key: 'modifier', label: 'Modifier (dates, notes)', icon: <EditOutlined />, onClick: () => openEdit(record) },
+          { key: 'payee', label: 'Marquer payée', icon: <CheckCircleOutlined />, confirm: confirmMarquerPayee(record), onClick: () => marquerPayee(record) },
+          itemPdfSimple,
+          { key: 'annuler', label: 'Annuler la facture', icon: <CloseCircleOutlined />, danger: true, confirm: confirmAnnuler(record), onClick: () => annuler(record) },
+        ],
+      }
+    }
+    if (record.statut === 'annulée') {
+      return {
+        principales: [itemPdf],
+        autres: [
+          itemPdfSimple,
+          { key: 'supprimer', label: 'Supprimer définitivement', icon: <DeleteOutlined />, danger: true, confirm: confirmSupprimer(record), onClick: () => deleteFacture(record) },
+        ],
+      }
+    }
+    // payée
+    return { principales: [itemPdf], autres: [itemAvoir, itemPdfSimple] }
+  }
+
   const columns = [
     {
       title: 'Numéro',
       dataIndex: 'numero',
       key: 'numero',
-      width: 150,
+      width: 160,
       render: (v, r) => (
         <Space size={4}>
           <Text code style={{ fontWeight: 600 }}>{v}</Text>
@@ -611,11 +653,11 @@ export default function Factures() {
     {
       title: 'Montant TTC',
       key: 'montant',
-      width: 140,
+      width: 150,
       render: (_, r) => (
-        <div style={{ lineHeight: 1.2 }}>
+        <div style={{ lineHeight: 1.25 }}>
           <Text strong>{(r.montant_ttc || 0).toFixed(2)} MAD</Text>
-          <div><Text type="secondary" style={{ fontSize: 11 }}>HT {(r.montant_ht || 0).toFixed(2)}</Text></div>
+          <div><Text type="secondary" style={{ fontSize: 13 }}>HT {(r.montant_ht || 0).toFixed(2)}</Text></div>
         </div>
       ),
     },
@@ -629,53 +671,8 @@ export default function Factures() {
     {
       title: 'Actions',
       key: 'actions',
-      width: 200,
-      render: (_, record) => (
-        <Space size={4}>
-          <Tooltip title="Voir le détail">
-            <Button size="small" icon={<FileTextOutlined />} onClick={() => openDrawer(record)} />
-          </Tooltip>
-          <Tooltip title="Télécharger PDF">
-            <Button
-              size="small"
-              icon={<FilePdfOutlined />}
-              loading={pdfLoadingIds.has(record.id)}
-              onClick={() => downloadFacturePDF(record)}
-              style={{ color: '#dc2626', borderColor: '#dc2626' }}
-            />
-          </Tooltip>
-          {record.statut === 'émise' && (
-            <>
-              <Tooltip title="Enregistrer une relance">
-                <Button size="small" icon={<BellOutlined />}
-                  style={{ color: '#f59e0b', borderColor: '#f59e0b' }}
-                  onClick={() => openRelanceModal(record)} />
-              </Tooltip>
-              <Tooltip title="Modifier échéance / notes">
-                <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(record)} />
-              </Tooltip>
-              <Tooltip title="Marquer payée">
-                <Button size="small" type="primary" ghost icon={<CheckCircleOutlined />}
-                  onClick={() => marquerPayee(record.id)} />
-              </Tooltip>
-              <Tooltip title="Annuler la facture">
-                <Popconfirm title="Annuler cette facture ? Le stock sera restauré." onConfirm={() => annuler(record.id)}
-                  okText="Oui" cancelText="Non">
-                  <Button size="small" danger icon={<CloseCircleOutlined />} />
-                </Popconfirm>
-              </Tooltip>
-            </>
-          )}
-          {record.statut === 'annulée' && (
-            <Tooltip title="Supprimer définitivement">
-              <Popconfirm title="Supprimer cette facture définitivement ?" onConfirm={() => deleteFacture(record.id)}
-                okText="Supprimer" okButtonProps={{ danger: true }} cancelText="Non">
-                <Button size="small" danger icon={<DeleteOutlined />} />
-              </Popconfirm>
-            </Tooltip>
-          )}
-        </Space>
-      ),
+      width: 250,
+      render: (_, record) => <RowActions {...actionsLigne(record)} />,
     },
   ]
 
@@ -692,24 +689,126 @@ export default function Factures() {
     },
   ]
 
+  // ── Barre d'actions du tiroir (point central de la facture) ─────────────────
+  const detailCharge = !paiLoading && !avoirLoading
+  const barreActions = () => {
+    if (!selected) return null
+    const { solde } = montantsSelected()
+    const resteDu   = selected.statut === 'émise' && detailCharge && solde > 0.01
+    const avoirPossible = selected.statut !== 'annulée' && detailCharge && solde > 0.01
+    const pdfPret = selectedBL || isHulio(selected)
+
+    return (
+      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, marginBottom: 16 }}>
+        {selected.statut === 'émise' && detailCharge && (
+          <div style={{ marginBottom: 12 }}>
+            <Text style={{ fontSize: 16 }}>
+              Reste à payer :{' '}
+              <Text strong style={{ fontSize: 18, color: solde > 0.01 ? '#dc2626' : '#10b981' }}>
+                {solde.toFixed(2)} MAD TTC
+              </Text>
+            </Text>
+          </div>
+        )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {resteDu && (
+            <Button type="primary" size="large" icon={<CreditCardOutlined />}
+              onClick={() => ouvrirPaiement(selected, solde)}>
+              Encaisser
+            </Button>
+          )}
+          {selected.statut === 'émise' && (
+            <Button icon={<BellOutlined />} onClick={() => openRelanceModal(selected)}>
+              Relance
+            </Button>
+          )}
+          {avoirPossible && (
+            <Button icon={<FileProtectOutlined />} onClick={() => ouvrirAvoir(selected)}>
+              Créer un avoir
+            </Button>
+          )}
+          <Button
+            type={selected.statut === 'émise' ? 'default' : 'primary'}
+            icon={<FilePdfOutlined />}
+            disabled={!pdfPret}
+            loading={pdfLoadingIds.has(selected.id)}
+            onClick={() => downloadFacturePDF(selected)}
+          >
+            Télécharger le PDF
+          </Button>
+          {isHulio(selected) && (
+            <Button icon={<FileTextOutlined />} loading={pdfLoadingIds.has(`simple-${selected.id}`)}
+              onClick={() => downloadFacturePDF(selected, true)}>
+              PDF simplifié (officine)
+            </Button>
+          )}
+          {selected.statut === 'émise' && (
+            <Button icon={<EditOutlined />} onClick={() => openEdit(selected)}>
+              Modifier
+            </Button>
+          )}
+          {selected.statut === 'émise' && (
+            <RowActions principales={[{
+              key: 'payee', label: 'Marquer payée', icon: <CheckCircleOutlined />,
+              confirm: confirmMarquerPayee(selected), onClick: () => marquerPayee(selected),
+            }]} />
+          )}
+          {selected.statut === 'payée' && (
+            <RowActions principales={[{
+              key: 'reouvrir', label: 'Remettre à payer', icon: <RollbackOutlined />,
+              disabled: paiements.length > 0,
+              confirm: confirmReouvrir(selected), onClick: () => reouvrir(selected),
+            }]} />
+          )}
+          {selected.statut === 'émise' && (
+            <RowActions principales={[{
+              key: 'annuler', label: 'Annuler la facture', icon: <CloseCircleOutlined />, danger: true,
+              confirm: confirmAnnuler(selected), onClick: () => annuler(selected),
+            }]} />
+          )}
+          {selected.statut === 'annulée' && (
+            <RowActions principales={[{
+              key: 'supprimer', label: 'Supprimer définitivement', icon: <DeleteOutlined />, danger: true,
+              confirm: confirmSupprimer(selected), onClick: () => deleteFacture(selected),
+            }]} />
+          )}
+        </div>
+        {selected.statut === 'payée' && paiements.length > 0 && (
+          <Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 14 }}>
+            Pour remettre cette facture à payer, supprimez d'abord les paiements enregistrés (plus bas).
+          </Text>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <Title level={4} style={{ margin: 0, color: '#1e293b' }}>Factures</Title>
-      </div>
+      <PageEnTete
+        titre="Factures"
+        sousTitre="Cliquez sur une facture pour tout voir et agir : encaisser, relancer, créer un avoir…"
+        actions={
+          <Button icon={<CarOutlined />} onClick={() => navigate('/bons-livraison')}>
+            Facturer un bon de livraison
+          </Button>
+        }
+      />
 
       {nbRetard > 0 && (
         <Alert
           type="error"
           showIcon
           icon={<WarningOutlined />}
-          message={
+          title={
             <span>
               <strong>{nbRetard} facture{nbRetard > 1 ? 's' : ''} en retard</strong>
               {' — '}montant total impayé en retard :{' '}
               <strong>{totalImpaye.toFixed(2)} MAD TTC</strong>
             </span>
           }
+          action={onglet !== 'retard' && (
+            <Button size="small" danger onClick={() => handleOngletChange('retard')}>Voir</Button>
+          )}
           style={{ marginBottom: 16, borderRadius: 8 }}
         />
       )}
@@ -718,6 +817,7 @@ export default function Factures() {
         .row-critique td { background: #fff1f2 !important; }
         .row-retard   td { background: #fff7ed !important; }
         .row-attention td { background: #fefce8 !important; }
+        .ligne-cliquable { cursor: pointer; }
       `}</style>
 
       <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
@@ -735,7 +835,7 @@ export default function Factures() {
           <Select
             placeholder="Tous les statuts"
             allowClear
-            style={{ width: 150 }}
+            style={{ width: 160 }}
             value={filterStatut}
             onChange={handleStatutChange}
             options={[
@@ -747,112 +847,59 @@ export default function Factures() {
           <Select
             placeholder="Tous les clients"
             allowClear
-            style={{ width: 220 }}
+            style={{ width: 240 }}
             showSearch
             value={filterClient}
             onChange={handleClientChange}
             filterOption={(input, opt) => opt.label.toLowerCase().includes(input.toLowerCase())}
             options={clients.map(c => ({ value: c.id, label: c.nom }))}
           />
+          {filtresActifs && (
+            <Button icon={<ClearOutlined />} onClick={effacerFiltres}>Effacer les filtres</Button>
+          )}
         </Space>
         <Table
           columns={columns}
           dataSource={displayedFactures}
           rowKey="id"
           loading={loading}
-          rowClassName={rowClassName}
+          rowClassName={(r) => `ligne-cliquable ${rowClassName(r)}`}
+          onRow={(record) => ({ onClick: () => openDrawer(record) })}
+          scroll={{ x: 1100 }}
           pagination={{
             current: page,
             pageSize: PAGE_SIZE,
             total: onglet === 'retard' ? displayedFactures.length : total,
             showTotal: (t) => `${t} facture(s)`,
-            onChange: handlePageChange,
+            onChange: setPage,
             showSizeChanger: false,
           }}
-          locale={{ emptyText: 'Aucune facture' }}
+          locale={{ emptyText: filtresActifs ? 'Aucune facture ne correspond aux filtres' : 'Aucune facture' }}
         />
       </div>
 
-      {/* Drawer détail */}
+      {/* Tiroir détail : point central de la facture */}
       <Drawer
         title={
           <Space>
-            <Text strong>{selected?.numero}</Text>
+            <Text strong style={{ fontSize: 17 }}>Facture {selected?.numero}</Text>
             {selected && <Badge status={statutColor[selected.statut]} text={statutLabel[selected.statut]} />}
+            {isHulio(selected) && <Tag color="magenta" style={{ margin: 0 }}>Hulio</Tag>}
           </Space>
         }
         open={drawer}
-        onClose={() => setDrawer(false)}
-        width={520}
-        extra={
-          <Space>
-            {selected && (selectedBL || isHulio(selected)) && (
-              <Button icon={<FilePdfOutlined />} loading={pdfLoadingIds.has(selected.id)}
-                onClick={() => downloadFacturePDF(selected)}
-                style={{ color: '#dc2626', borderColor: '#dc2626' }}>
-                PDF
-              </Button>
-            )}
-            {isHulio(selected) && (
-              <Tooltip title="Facture officine simplifiée">
-                <Button icon={<FileTextOutlined />} loading={pdfLoadingIds.has(`simple-${selected.id}`)}
-                  onClick={() => downloadFacturePDF(selected, true)}
-                  style={{ color: '#0ea5e9', borderColor: '#0ea5e9' }}>
-                  PDF simple
-                </Button>
-              </Tooltip>
-            )}
-            {selected?.statut === 'émise' && (
-              <>
-                <Button icon={<EditOutlined />}
-                  onClick={() => { openEdit(selected); setDrawer(false) }}>
-                  Modifier
-                </Button>
-                <Button type="primary" icon={<CheckCircleOutlined />}
-                  onClick={() => { marquerPayee(selected.id); setDrawer(false) }}
-                  style={{ background: '#10b981', borderColor: '#10b981' }}>
-                  Marquer payée
-                </Button>
-              </>
-            )}
-            {selected?.statut === 'payée' && (
-              <Popconfirm
-                title="Remettre en émise ?"
-                description={paiements.length > 0
-                  ? "Cette facture a des paiements enregistrés. Supprimez-les d'abord."
-                  : "Cette action annule le marquage 'payée'."
-                }
-                onConfirm={() => reouvrir(selected.id)}
-                okText="Réouvrir" cancelText="Non"
-                disabled={paiements.length > 0}
-              >
-                <Button icon={<RollbackOutlined />}
-                  disabled={paiements.length > 0}
-                  title={paiements.length > 0 ? "Supprimez d'abord les paiements enregistrés" : ''}
-                  style={{ color: '#f59e0b', borderColor: '#f59e0b' }}>
-                  Réouvrir
-                </Button>
-              </Popconfirm>
-            )}
-            {selected?.statut === 'annulée' && (
-              <Popconfirm title="Supprimer cette facture définitivement ?"
-                onConfirm={() => deleteFacture(selected.id)}
-                okText="Supprimer" okButtonProps={{ danger: true }} cancelText="Non">
-                <Button danger icon={<DeleteOutlined />}>Supprimer</Button>
-              </Popconfirm>
-            )}
-          </Space>
-        }
+        onClose={fermerDrawer}
+        width={620}
       >
         {selected && (
           <>
             {(() => {
               const imp = impayes.find(i => i.id === selected.id)
-              if (imp && imp.jours_retard > 0) {
+              if (imp && imp.jours_retard > 0 && selected.statut === 'émise') {
                 return (
                   <Alert
                     type={imp.niveau === 'critique' ? 'error' : 'warning'}
-                    message={`${imp.jours_retard} jour(s) de retard de paiement`}
+                    title={`${imp.jours_retard} jour(s) de retard de paiement`}
                     showIcon
                     style={{ marginBottom: 16, borderRadius: 8 }}
                   />
@@ -860,6 +907,8 @@ export default function Factures() {
               }
               return null
             })()}
+
+            {barreActions()}
 
             <Space direction="vertical" style={{ width: '100%', marginBottom: 16 }} size={6}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -903,7 +952,7 @@ export default function Factures() {
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #e2e8f0', paddingTop: 6 }}>
                       <Text strong>Total TTC</Text>
-                      <Text strong style={{ color: '#0d2c6e', fontSize: 15 }}>{ttc.toFixed(2)} MAD</Text>
+                      <Text strong style={{ color: '#0d2c6e', fontSize: 16 }}>{ttc.toFixed(2)} MAD</Text>
                     </div>
                   </>
                 ) : (
@@ -919,156 +968,21 @@ export default function Factures() {
                   <Tag color="magenta" style={{ margin: 0 }}>Traitement Hulio</Tag>
                 </div>
               ) : (
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text type="secondary">BL associé</Text>
-                  <Text code>#{selected.bon_livraison_id}</Text>
+                  <Button type="link" style={{ padding: 0, height: 'auto' }}
+                    onClick={() => navigate(`/bons-livraison?ouvrir=${selected.bon_livraison_id}`)}>
+                    BL n° {selected.bon_livraison_id}
+                  </Button>
+                </div>
+              )}
+              {selected.notes && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <Text type="secondary">Notes</Text>
+                  <Text style={{ textAlign: 'right' }}>{selected.notes}</Text>
                 </div>
               )}
             </Space>
-
-            {/* ── RELANCES ── */}
-            <Divider />
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Title level={5} style={{ margin: 0 }}>
-                Relances {relances.length > 0 && <Tag color="orange">{relances.length}</Tag>}
-              </Title>
-              {selected?.statut === 'émise' && (
-                <Button size="small" icon={<PlusOutlined />} onClick={() => openRelanceModal(selected)}
-                  style={{ color: '#f59e0b', borderColor: '#f59e0b' }}>
-                  Nouvelle relance
-                </Button>
-              )}
-            </div>
-
-            {relLoading ? (
-              <div style={{ textAlign: 'center', padding: 16, color: '#94a3b8' }}>Chargement…</div>
-            ) : relances.length === 0 ? (
-              <Empty description="Aucune relance enregistrée" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <List
-                size="small"
-                dataSource={relances}
-                renderItem={(rel, idx) => (
-                  <List.Item
-                    style={{ padding: '8px 0' }}
-                    actions={[
-                      <Tooltip title="Télécharger la lettre PDF">
-                        <Button size="small" icon={<FilePdfOutlined />}
-                          style={{ color: '#dc2626', borderColor: '#dc2626' }}
-                          onClick={() => downloadRelancePDF(rel, idx + 1)} />
-                      </Tooltip>,
-                      <Popconfirm title="Supprimer cette relance ?"
-                        onConfirm={() => deleteRelance(rel.id)} okText="Oui" cancelText="Non">
-                        <Button size="small" danger icon={<DeleteOutlined />} />
-                      </Popconfirm>,
-                    ]}
-                  >
-                    <List.Item.Meta
-                      avatar={
-                        <div style={{
-                          width: 28, height: 28, borderRadius: '50%', display: 'flex',
-                          alignItems: 'center', justifyContent: 'center', fontSize: 12,
-                          fontWeight: 700, color: '#fff', flexShrink: 0,
-                          background: idx === 0 ? '#3b82f6' : idx === 1 ? '#f59e0b' : '#dc2626',
-                        }}>
-                          {idx + 1}
-                        </div>
-                      }
-                      title={
-                        <Text strong style={{ fontSize: 13 }}>
-                          {idx === 0 ? '1ère' : idx === 1 ? '2ème' : `${idx + 1}ème`} relance —{' '}
-                          {new Date(rel.date).toLocaleDateString('fr-FR')}
-                        </Text>
-                      }
-                      description={rel.notes
-                        ? <Text type="secondary" style={{ fontSize: 12 }}>{rel.notes}</Text>
-                        : <Text type="secondary" style={{ fontSize: 12, fontStyle: 'italic' }}>Sans note</Text>
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
-            )}
-
-            {/* ── AVOIRS ── */}
-            <Divider />
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Title level={5} style={{ margin: 0 }}>
-                <FileProtectOutlined style={{ color: '#059669', marginRight: 6 }} />
-                Avoirs {avoirs.length > 0 && <Tag color="green">{avoirs.length}</Tag>}
-              </Title>
-              {selected?.statut !== 'annulée' && (() => {
-                const { solde } = montantsSelected()
-                return solde > 0.01 ? (
-                  <Button size="small" icon={<PlusOutlined />} onClick={openAvoirModal}
-                    style={{ color: '#059669', borderColor: '#059669' }}>
-                    Émettre un avoir
-                  </Button>
-                ) : null
-              })()}
-            </div>
-
-            {(() => {
-              const { avoirsHT, avoirsTTC, solde } = montantsSelected()
-              return avoirs.length > 0 && (
-                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between' }}>
-                  <Text style={{ fontSize: 12, color: '#059669' }}>
-                    Total avoirs émis : <strong>{avoirsTTC.toFixed(2)} MAD TTC</strong> ({avoirsHT.toFixed(2)} HT)
-                  </Text>
-                  <Text style={{ fontSize: 12, color: '#64748b' }}>Solde restant : <strong>{solde.toFixed(2)} MAD TTC</strong></Text>
-                </div>
-              )
-            })()}
-
-            {avoirLoading ? (
-              <div style={{ textAlign: 'center', padding: 16, color: '#94a3b8' }}>Chargement…</div>
-            ) : avoirs.length === 0 ? (
-              <Empty description="Aucun avoir émis" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <List
-                size="small"
-                dataSource={avoirs}
-                renderItem={(av) => (
-                  <List.Item
-                    style={{ padding: '8px 0' }}
-                    actions={[
-                      <Tooltip title="Télécharger le PDF">
-                        <Button size="small" icon={<FilePdfOutlined />}
-                          style={{ color: '#059669', borderColor: '#059669' }}
-                          onClick={() => downloadAvoirPDF(av)} />
-                      </Tooltip>,
-                      <Popconfirm title="Supprimer cet avoir ?"
-                        onConfirm={() => deleteAvoir(av.id)} okText="Oui" cancelText="Non">
-                        <Button size="small" danger icon={<DeleteOutlined />} />
-                      </Popconfirm>,
-                    ]}
-                  >
-                    <List.Item.Meta
-                      avatar={
-                        <div style={{ width: 28, height: 28, borderRadius: '50%', background: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          <EuroOutlined style={{ color: '#fff', fontSize: 13 }} />
-                        </div>
-                      }
-                      title={
-                        <Text strong style={{ fontSize: 13 }}>
-                          {av.numero} — {Number(av.montant_ttc).toFixed(2)} MAD TTC
-                          <Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
-                            {' '}({Number(av.montant_ht).toFixed(2)} HT{av.saisie_ttc ? ' · saisi en TTC' : ''})
-                          </Text>
-                        </Text>
-                      }
-                      description={
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          {new Date(av.date).toLocaleDateString('fr-FR')} ·{' '}
-                          {{ annulation: 'Annulation', retour: 'Retour marchandise', commercial: 'Geste commercial' }[av.motif] || av.motif}
-                          {av.notes ? ` · ${av.notes}` : ''}
-                        </Text>
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
-            )}
 
             {/* ── PAIEMENTS ── */}
             <Divider />
@@ -1077,15 +991,6 @@ export default function Factures() {
                 <CreditCardOutlined style={{ color: '#3b82f6', marginRight: 6 }} />
                 Paiements {paiements.length > 0 && <Tag color="blue">{paiements.length}</Tag>}
               </Title>
-              {selected?.statut === 'émise' && (() => {
-                const { solde } = montantsSelected()
-                return solde > 0.01 ? (
-                  <Button size="small" icon={<PlusOutlined />} onClick={openPaiModal}
-                    style={{ color: '#3b82f6', borderColor: '#3b82f6' }}>
-                    Enregistrer un paiement
-                  </Button>
-                ) : null
-              })()}
             </div>
 
             {(() => {
@@ -1093,9 +998,9 @@ export default function Factures() {
               const solde        = selected?.statut === 'payée' ? 0 : m.solde
               const totalPayeAff = selected?.statut === 'payée' ? m.net : m.paye
               return (paiements.length > 0 || selected?.statut === 'payée') && (
-                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '8px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between' }}>
-                  <Text style={{ fontSize: 12, color: '#3b82f6' }}>Total encaissé : <strong>{totalPayeAff.toFixed(2)} MAD</strong></Text>
-                  <Text style={{ fontSize: 12, color: solde < 0.01 ? '#10b981' : '#dc2626' }}>
+                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '8px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <Text style={{ fontSize: 14, color: '#3b82f6' }}>Total encaissé : <strong>{totalPayeAff.toFixed(2)} MAD</strong></Text>
+                  <Text style={{ fontSize: 14, color: solde < 0.01 ? '#10b981' : '#dc2626' }}>
                     Solde restant : <strong>{solde.toFixed(2)} MAD TTC</strong>
                   </Text>
                 </div>
@@ -1114,9 +1019,11 @@ export default function Factures() {
                   <List.Item
                     style={{ padding: '8px 0' }}
                     actions={[
-                      <Popconfirm title="Supprimer ce paiement ?"
-                        onConfirm={() => deletePaiement(p.id)} okText="Oui" cancelText="Non">
-                        <Button size="small" danger icon={<DeleteOutlined />} />
+                      <Popconfirm key="sup" title="Supprimer ce paiement ?"
+                        description="Le reste à payer de la facture augmentera d'autant."
+                        onConfirm={() => deletePaiement(p.id)} okText="Oui, supprimer" cancelText="Non"
+                        okButtonProps={{ danger: true }}>
+                        <Button size="small" danger icon={<DeleteOutlined />}>Supprimer</Button>
                       </Popconfirm>,
                     ]}
                   >
@@ -1127,16 +1034,151 @@ export default function Factures() {
                         </div>
                       }
                       title={
-                        <Text strong style={{ fontSize: 13 }}>
+                        <Text strong style={{ fontSize: 15 }}>
                           {Number(p.montant).toFixed(2)} MAD
                         </Text>
                       }
                       description={
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 14 }}>
                           {new Date(p.date).toLocaleDateString('fr-FR')} ·{' '}
                           {{ espèces: 'Espèces', virement: 'Virement', chèque: 'Chèque', carte: 'Carte bancaire' }[p.mode] || p.mode}
                           {p.notes ? ` · ${p.notes}` : ''}
                         </Text>
+                      }
+                    />
+                  </List.Item>
+                )}
+              />
+            )}
+
+            {/* ── AVOIRS ── */}
+            <Divider />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Title level={5} style={{ margin: 0 }}>
+                <FileProtectOutlined style={{ color: '#059669', marginRight: 6 }} />
+                Avoirs {avoirs.length > 0 && <Tag color="green">{avoirs.length}</Tag>}
+              </Title>
+            </div>
+
+            {(() => {
+              const { avoirsHT, avoirsTTC, solde } = montantsSelected()
+              return avoirs.length > 0 && (
+                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <Text style={{ fontSize: 14, color: '#059669' }}>
+                    Total avoirs émis : <strong>{avoirsTTC.toFixed(2)} MAD TTC</strong> ({avoirsHT.toFixed(2)} HT)
+                  </Text>
+                  <Text style={{ fontSize: 14, color: '#64748b' }}>Solde restant : <strong>{solde.toFixed(2)} MAD TTC</strong></Text>
+                </div>
+              )
+            })()}
+
+            {avoirLoading ? (
+              <div style={{ textAlign: 'center', padding: 16, color: '#94a3b8' }}>Chargement…</div>
+            ) : avoirs.length === 0 ? (
+              <Empty description="Aucun avoir émis" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+            ) : (
+              <List
+                size="small"
+                dataSource={avoirs}
+                renderItem={(av) => (
+                  <List.Item
+                    style={{ padding: '8px 0' }}
+                    actions={[
+                      <Button key="pdf" size="small" icon={<FilePdfOutlined />} onClick={() => downloadAvoirPDF(av)}>
+                        PDF
+                      </Button>,
+                      <Popconfirm key="sup" title="Supprimer cet avoir ?"
+                        description="Le montant de l'avoir redeviendra dû par le client."
+                        onConfirm={() => deleteAvoir(av.id)} okText="Oui, supprimer" cancelText="Non"
+                        okButtonProps={{ danger: true }}>
+                        <Button size="small" danger icon={<DeleteOutlined />}>Supprimer</Button>
+                      </Popconfirm>,
+                    ]}
+                  >
+                    <List.Item.Meta
+                      avatar={
+                        <div style={{ width: 28, height: 28, borderRadius: '50%', background: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <EuroOutlined style={{ color: '#fff', fontSize: 13 }} />
+                        </div>
+                      }
+                      title={
+                        <Text strong style={{ fontSize: 15 }}>
+                          {av.numero} — {Number(av.montant_ttc).toFixed(2)} MAD TTC
+                          <Text type="secondary" style={{ fontSize: 14, fontWeight: 400 }}>
+                            {' '}({Number(av.montant_ht).toFixed(2)} HT{av.saisie_ttc ? ' · saisi en TTC' : ''})
+                          </Text>
+                        </Text>
+                      }
+                      description={
+                        <Text type="secondary" style={{ fontSize: 14 }}>
+                          {new Date(av.date).toLocaleDateString('fr-FR')} ·{' '}
+                          {{ annulation: 'Annulation', retour: 'Retour marchandise', commercial: 'Geste commercial' }[av.motif] || av.motif}
+                          {av.notes ? ` · ${av.notes}` : ''}
+                        </Text>
+                      }
+                    />
+                  </List.Item>
+                )}
+              />
+            )}
+
+            {/* ── RELANCES ── */}
+            <Divider />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Title level={5} style={{ margin: 0 }}>
+                <BellOutlined style={{ color: '#f59e0b', marginRight: 6 }} />
+                Relances {relances.length > 0 && <Tag color="orange">{relances.length}</Tag>}
+              </Title>
+              {selected?.statut === 'émise' && (
+                <Button size="small" icon={<PlusOutlined />} onClick={() => openRelanceModal(selected)}>
+                  Nouvelle relance
+                </Button>
+              )}
+            </div>
+
+            {relLoading ? (
+              <div style={{ textAlign: 'center', padding: 16, color: '#94a3b8' }}>Chargement…</div>
+            ) : relances.length === 0 ? (
+              <Empty description="Aucune relance enregistrée" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+            ) : (
+              <List
+                size="small"
+                dataSource={relances}
+                renderItem={(rel, idx) => (
+                  <List.Item
+                    style={{ padding: '8px 0' }}
+                    actions={[
+                      <Button key="pdf" size="small" icon={<FilePdfOutlined />}
+                        onClick={() => downloadRelancePDF(rel, idx + 1)}>
+                        Lettre PDF
+                      </Button>,
+                      <Popconfirm key="sup" title="Supprimer cette relance ?"
+                        onConfirm={() => deleteRelance(rel.id)} okText="Oui, supprimer" cancelText="Non"
+                        okButtonProps={{ danger: true }}>
+                        <Button size="small" danger icon={<DeleteOutlined />}>Supprimer</Button>
+                      </Popconfirm>,
+                    ]}
+                  >
+                    <List.Item.Meta
+                      avatar={
+                        <div style={{
+                          width: 28, height: 28, borderRadius: '50%', display: 'flex',
+                          alignItems: 'center', justifyContent: 'center', fontSize: 13,
+                          fontWeight: 700, color: '#fff', flexShrink: 0,
+                          background: idx === 0 ? '#3b82f6' : idx === 1 ? '#f59e0b' : '#dc2626',
+                        }}>
+                          {idx + 1}
+                        </div>
+                      }
+                      title={
+                        <Text strong style={{ fontSize: 15 }}>
+                          {idx === 0 ? '1ère' : idx === 1 ? '2ème' : `${idx + 1}ème`} relance —{' '}
+                          {new Date(rel.date).toLocaleDateString('fr-FR')}
+                        </Text>
+                      }
+                      description={rel.notes
+                        ? <Text type="secondary" style={{ fontSize: 14 }}>{rel.notes}</Text>
+                        : <Text type="secondary" style={{ fontSize: 14, fontStyle: 'italic' }}>Sans note</Text>
                       }
                     />
                   </List.Item>
@@ -1206,8 +1248,9 @@ export default function Factures() {
         )}
       </Drawer>
 
-      {/* Modal relance */}
+      {/* Fenêtre relance */}
       <Modal
+        zIndex={1100}
         title={
           <Space>
             <BellOutlined style={{ color: '#f59e0b' }} />
@@ -1217,10 +1260,10 @@ export default function Factures() {
         open={relModal}
         onCancel={() => setRelModal(false)}
         onOk={() => relForm.submit()}
-        okText="Enregistrer"
+        okText="Enregistrer la relance"
         cancelText="Annuler"
         confirmLoading={relSubmitting}
-        width={420}
+        width={440}
       >
         <Form form={relForm} layout="vertical" onFinish={submitRelance} style={{ marginTop: 16 }}>
           <Form.Item name="date" label="Date de la relance" rules={[{ required: true, message: 'Date requise' }]}>
@@ -1232,107 +1275,23 @@ export default function Factures() {
         </Form>
       </Modal>
 
-      {/* Modal avoir */}
-      <Modal
-        title={
-          <Space>
-            <FileProtectOutlined style={{ color: '#059669' }} />
-            Émettre un avoir — {selected?.numero}
-          </Space>
-        }
-        open={avoirModal}
-        onCancel={() => setAvoirModal(false)}
-        onOk={() => avoirForm.submit()}
-        okText="Émettre l'avoir"
-        okButtonProps={{ style: { background: '#059669', borderColor: '#059669' } }}
-        cancelText="Annuler"
-        confirmLoading={avoirSubmitting}
-        width={440}
-      >
-        <Form form={avoirForm} layout="vertical" onFinish={submitAvoir} onValuesChange={onAvoirValuesChange} style={{ marginTop: 16 }}>
-          <Form.Item name="date" label="Date de l'avoir" rules={[{ required: true, message: 'Date requise' }]}>
-            <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
-          </Form.Item>
-          <Form.Item name="motif" label="Motif" rules={[{ required: true, message: 'Motif requis' }]}>
-            <Select options={[
-              { value: 'annulation', label: 'Annulation de facture' },
-              { value: 'retour',     label: 'Retour marchandise' },
-              { value: 'commercial', label: 'Geste commercial' },
-            ]} />
-          </Form.Item>
-          <Form.Item name="saisie_ttc" label="Montant saisi en">
-            <Radio.Group optionType="button" buttonStyle="solid" options={[
-              { value: false, label: 'HT' },
-              { value: true,  label: 'TTC' },
-            ]} />
-          </Form.Item>
-          <Form.Item noStyle shouldUpdate={(a, b) => a.saisie_ttc !== b.saisie_ttc || a.montant !== b.montant}>
-            {({ getFieldValue }) => {
-              const saisieTTC = getFieldValue('saisie_ttc') === true
-              const montant   = Number(getFieldValue('montant')) || 0
-              const ht  = saisieTTC ? versHT(montant) : montant
-              const ttc = saisieTTC ? montant : versTTC(montant)
-              return (
-                <Form.Item name="montant" label={saisieTTC ? 'Montant TTC' : 'Montant HT'}
-                  extra={`Soit ${ht.toFixed(2)} HT · ${(ttc - ht).toFixed(2)} TVA (${tauxSelected()}%) · ${ttc.toFixed(2)} TTC — disponible : ${montantsSelected().solde.toFixed(2)} TTC`}
-                  rules={[{ required: true, message: 'Montant requis' }, { type: 'number', min: 0.01, message: 'Montant invalide' }]}>
-                  <InputNumber
-                    style={{ width: '100%' }}
-                    min={0.01}
-                    step={0.01}
-                    precision={2}
-                    addonAfter="MAD"
-                  />
-                </Form.Item>
-              )
-            }}
-          </Form.Item>
-          <Form.Item name="notes" label="Note interne (optionnelle)">
-            <Input.TextArea rows={2} placeholder="Ex : Accord du client le …" />
-          </Form.Item>
-        </Form>
-      </Modal>
+      {/* Fenêtres partagées : paiement et avoir */}
+      <PaiementModal
+        open={paiFenetre.open}
+        facture={paiFenetre.facture}
+        onClose={() => setPaiFenetre(p => ({ ...p, open: false }))}
+        onSaved={(_, f) => apresChangement(f?.id)}
+      />
+      <AvoirModal
+        open={avoirFenetre.open}
+        facture={avoirFenetre.facture}
+        onClose={() => setAvoirFenetre(a => ({ ...a, open: false }))}
+        onSaved={(_, f) => apresChangement(f?.id ?? avoirFenetre.facture?.id)}
+      />
 
-      {/* Modal paiement */}
+      {/* Fenêtre modification facture */}
       <Modal
-        title={
-          <Space>
-            <CreditCardOutlined style={{ color: '#3b82f6' }} />
-            Enregistrer un paiement — {selected?.numero}
-          </Space>
-        }
-        open={paiModal}
-        onCancel={() => setPaiModal(false)}
-        onOk={() => paiForm.submit()}
-        okText="Enregistrer"
-        okButtonProps={{ style: { background: '#3b82f6', borderColor: '#3b82f6' } }}
-        cancelText="Annuler"
-        confirmLoading={paiSubmitting}
-        width={440}
-      >
-        <Form form={paiForm} layout="vertical" onFinish={submitPaiement} style={{ marginTop: 16 }}>
-          <Form.Item name="date" label="Date du paiement" rules={[{ required: true, message: 'Date requise' }]}>
-            <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
-          </Form.Item>
-          <Form.Item name="mode" label="Mode de paiement" rules={[{ required: true, message: 'Mode requis' }]}>
-            <Select options={[
-              { value: 'virement', label: 'Virement bancaire' },
-              { value: 'chèque',   label: 'Chèque' },
-              { value: 'espèces',  label: 'Espèces' },
-              { value: 'carte',    label: 'Carte bancaire' },
-            ]} />
-          </Form.Item>
-          <Form.Item name="montant" label="Montant (MAD)" rules={[{ required: true, message: 'Montant requis' }, { type: 'number', min: 0.01, message: 'Montant invalide' }]}>
-            <InputNumber style={{ width: '100%' }} min={0.01} step={0.01} precision={2} addonAfter="MAD" />
-          </Form.Item>
-          <Form.Item name="notes" label="Note interne (optionnelle)">
-            <Input.TextArea rows={2} placeholder="Ex : Virement reçu le …" />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      {/* Modal modification facture */}
-      <Modal
+        zIndex={1100}
         title={`Modifier — ${editingFact?.numero}`}
         open={editModal}
         onCancel={() => setEditModal(false)}
@@ -1340,7 +1299,7 @@ export default function Factures() {
         okText="Enregistrer"
         cancelText="Annuler"
         confirmLoading={editLoading}
-        width={440}
+        width={460}
       >
         <Form form={editForm} layout="vertical" onFinish={handleEdit} style={{ marginTop: 16 }}>
           <Form.Item name="date_emission" label="Date d'émission" rules={[{ required: true, message: 'Date requise' }]}>

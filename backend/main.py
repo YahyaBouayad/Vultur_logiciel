@@ -9,7 +9,7 @@ from sqlalchemy import text
 from database import engine, Base
 import models  # noqa: enregistre tous les modèles sur Base
 from migrations_index import creer_index
-from routes import produits, stock, clients, fournisseurs, bons_livraison, bons_commande, factures, relances, avoirs, paiements, auth, parametres, recettes, production, demandes_achat, hulio, inventaires
+from routes import produits, stock, clients, fournisseurs, bons_livraison, bons_commande, factures, relances, avoirs, paiements, auth, parametres, recettes, production, demandes_achat, hulio, inventaires, recherche
 
 def run_migrations(engine):
     """Crée les tables puis applique les migrations inline (SQL spécifique PostgreSQL).
@@ -273,6 +273,7 @@ app.include_router(production.router)
 app.include_router(demandes_achat.router)
 app.include_router(hulio.router)
 app.include_router(inventaires.router)
+app.include_router(recherche.router)
 
 
 @app.get("/")

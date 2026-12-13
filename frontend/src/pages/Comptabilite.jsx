@@ -445,7 +445,7 @@ export default function Comptabilite() {
               suffix="MAD"
               valueStyle={{ color: '#10b981', fontSize: 17, fontWeight: 700 }}
             />
-            <Text type="secondary" style={{ fontSize: 11 }}>{facturesActives.length} facture(s)</Text>
+            <Text type="secondary" style={{ fontSize: 13 }}>{facturesActives.length} facture(s)</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={4}>
@@ -456,7 +456,7 @@ export default function Comptabilite() {
               suffix="MAD"
               valueStyle={{ color: '#ef4444', fontSize: 17, fontWeight: 700 }}
             />
-            <Text type="secondary" style={{ fontSize: 11 }}>{achatsFiltres.length} commande(s)</Text>
+            <Text type="secondary" style={{ fontSize: 13 }}>{achatsFiltres.length} commande(s)</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={4}>
@@ -467,7 +467,7 @@ export default function Comptabilite() {
               suffix="MAD"
               valueStyle={{ color: margeBrute >= 0 ? '#3b82f6' : '#f59e0b', fontSize: 17, fontWeight: 700 }}
             />
-            <Text type="secondary" style={{ fontSize: 11 }}>
+            <Text type="secondary" style={{ fontSize: 13 }}>
               {tauxMarge !== null ? `${tauxMarge.toFixed(1)}% du CA` : '—'}
             </Text>
           </Card>
@@ -480,7 +480,7 @@ export default function Comptabilite() {
               suffix="MAD"
               valueStyle={{ color: '#8b5cf6', fontSize: 17, fontWeight: 700 }}
             />
-            <Text type="secondary" style={{ fontSize: 11 }}>Sur ventes HT</Text>
+            <Text type="secondary" style={{ fontSize: 13 }}>Sur ventes HT</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={4}>
@@ -491,7 +491,7 @@ export default function Comptabilite() {
               suffix="MAD"
               valueStyle={{ color: '#06b6d4', fontSize: 17, fontWeight: 700 }}
             />
-            <Text type="secondary" style={{ fontSize: 11 }}>Sur achats HT</Text>
+            <Text type="secondary" style={{ fontSize: 13 }}>Sur achats HT</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={4}>
@@ -502,7 +502,7 @@ export default function Comptabilite() {
               suffix="MAD"
               valueStyle={{ color: soldeTVA >= 0 ? '#f59e0b' : '#10b981', fontSize: 17, fontWeight: 700 }}
             />
-            <Text type="secondary" style={{ fontSize: 11 }}>
+            <Text type="secondary" style={{ fontSize: 13 }}>
               {soldeTVA > 0 ? 'À reverser' : soldeTVA < 0 ? 'Crédit TVA' : 'Équilibré'}
             </Text>
           </Card>

@@ -1,17 +1,22 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Tabs, Table, Button, Modal, Form, Input, InputNumber, Select,
-  Space, Typography, message, Popconfirm, Tag, Tooltip, Divider,
-  Row, Col,
+  Space, Typography, message, Tag, Tooltip, Divider,
+  Row, Col, Popover, Switch, Alert,
 } from 'antd'
 import {
   PlusOutlined, DeleteOutlined, EditOutlined, ThunderboltOutlined,
   HistoryOutlined, ExperimentOutlined, MinusCircleOutlined, RollbackOutlined,
+  SettingOutlined,
 } from '@ant-design/icons'
 import api from '../api/axios'
 import { useSettings } from '../context/SettingsContext'
+import RowActions from '../components/RowActions'
+import PageEnTete from '../components/PageEnTete'
+import useActionUrl from '../hooks/useActionUrl'
+import usePersistentState from '../hooks/usePersistentState'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 const { Option } = Select
 
 const UNITES = ['unité', 'kg', 'g', 'L', 'mL']
@@ -35,12 +40,14 @@ function batchesPossibles(r) {
 }
 
 export default function Production() {
-  const { settings } = useSettings()
-  const [activeTab, setActiveTab] = useState('recettes')
+  const { settings, saveSettings } = useSettings()
+  const [ongletMemo, setActiveTab] = usePersistentState('production:onglet', 'recettes')
+  const activeTab = ['recettes', 'historique'].includes(ongletMemo) ? ongletMemo : 'recettes'
   const [recettes, setRecettes]   = useState([])
   const [ordres, setOrdres]       = useState([])
   const [produits, setProduits]   = useState([])
-  const [loading, setLoading]     = useState(false)
+  const [loading, setLoading]     = useState(true)
+  const [charge, setCharge]       = useState(false)
 
   const [recetteModal, setRecetteModal]   = useState(false)
   const [editingRecette, setEditingRecette] = useState(null)
@@ -52,24 +59,39 @@ export default function Production() {
   const [fabForm]                   = Form.useForm()
   const [fabLoading, setFabLoading] = useState(false)
   const [nbBatches, setNbBatches]   = useState(1)
+  // Fenêtre « Lancer une fabrication » ouverte depuis l'en-tête : la recette se choisit dans la fenêtre
+  const [fabChoix, setFabChoix]     = useState(false)
+
+  const chargerTout = useCallback(() => Promise.all([
+    api.get('/recettes'),
+    api.get('/production'),
+    api.get('/produits'),
+  ]).then(([r, o, p]) => {
+    setRecettes(r.data)
+    setOrdres(o.data)
+    setProduits(p.data)
+  }), [])
 
   const fetchAll = useCallback(async () => {
     setLoading(true)
     try {
-      const [r, o, p] = await Promise.all([
-        api.get('/recettes'),
-        api.get('/production'),
-        api.get('/produits'),
-      ])
-      setRecettes(r.data)
-      setOrdres(o.data)
-      setProduits(p.data)
+      await chargerTout()
     } finally {
       setLoading(false)
+      setCharge(true)
     }
-  }, [])
+  }, [chargerTout])
 
-  useEffect(() => { fetchAll() }, [fetchAll])
+  useEffect(() => {
+    chargerTout()
+      .catch(() => {})
+      .finally(() => { setLoading(false); setCharge(true) })
+  }, [chargerTout])
+
+  // ── Options d'affichage (enregistrées dans les paramètres, champs prod_afficher_* uniquement) ──
+  const changerOption = async (cle, valeur) => {
+    await saveSettings({ [cle]: valeur })
+  }
 
   const openNewRecette = () => {
     setEditingRecette(null)
@@ -96,10 +118,10 @@ export default function Production() {
           notes: values.notes || null,
           lignes: values.lignes,
         })
-        message.success('Recette mise à jour')
+        message.success(`Recette « ${editingRecette.produit_nom} » mise à jour`)
       } else {
         await api.post('/recettes', values)
-        message.success('Recette créée avec le produit fini')
+        message.success(`Recette créée : le produit « ${values.nom} » a été ajouté au catalogue (stock 0)`)
       }
       setRecetteModal(false)
       fetchAll()
@@ -120,13 +142,39 @@ export default function Production() {
     }
   }
 
-  const openFabriquer = (r) => {
+  const preparerFabrication = (r) => {
     setFabRecette(r)
     setNbBatches(1)
     fabForm.resetFields()
-    fabForm.setFieldsValue({ nombre_batches: 1, quantite_reelle: parseFloat(r.quantite_produite) })
+    if (r) fabForm.setFieldsValue({ nombre_batches: 1, quantite_reelle: parseFloat(r.quantite_produite) })
+  }
+
+  const openFabriquer = (r) => {
+    setFabChoix(false)
+    preparerFabrication(r)
     setFabModal(true)
   }
+
+  // Depuis l'en-tête (ou ?nouveau=1) : choisir la recette dans la fenêtre (préchoisie s'il n'y en a qu'une)
+  const openFabriquerChoix = () => {
+    if (recettes.length === 0) {
+      message.info('Aucune recette : créez d\'abord une recette (bouton « Nouvelle recette »).')
+      return
+    }
+    setFabChoix(true)
+    preparerFabrication(recettes.length === 1 ? recettes[0] : null)
+    setFabModal(true)
+  }
+
+  const choisirRecetteFab = (id) => {
+    preparerFabrication(recettes.find(r => r.id === id) || null)
+  }
+
+  // ?nouveau=1 → « Lancer une fabrication »
+  useActionUrl({
+    pret: charge,
+    onNouveau: () => openFabriquerChoix(),
+  })
 
   const onFabValuesChange = (changed) => {
     if (changed.nombre_batches !== undefined && fabRecette) {
@@ -140,7 +188,7 @@ export default function Production() {
   const handleAnnuler = async (id) => {
     try {
       await api.delete(`/production/${id}`)
-      message.success('Fabrication annulée — stocks restaurés')
+      message.success('Fabrication annulée : les ingrédients sont remis en stock et le produit fini est retiré')
       fetchAll()
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur lors de l\'annulation')
@@ -148,6 +196,7 @@ export default function Production() {
   }
 
   const handleFabriquer = async (values) => {
+    if (!fabRecette) { message.error('Choisissez d\'abord une recette'); return }
     setFabLoading(true)
     try {
       await api.post('/production', {
@@ -156,7 +205,7 @@ export default function Production() {
         quantite_reelle: values.quantite_reelle,
         notes: values.notes || null,
       })
-      message.success('Production lancée avec succès !')
+      message.success(`Fabrication enregistrée : +${fmtQte(values.quantite_reelle, fabRecette.produit_unite)} de « ${fabRecette.produit_nom} » ajoutés au stock`)
       setFabModal(false)
       setActiveTab('historique')
       fetchAll()
@@ -188,7 +237,7 @@ export default function Production() {
           <div>
             <Text strong>{r.produit_nom}</Text>
             <br />
-            <Text type="secondary" style={{ fontSize: 12 }}>{r.produit_reference}</Text>
+            <Text type="secondary" style={{ fontSize: 13 }}>{r.produit_reference}</Text>
           </div>
         ),
       },
@@ -244,7 +293,7 @@ export default function Production() {
         width: 150,
         render: (_, r) => {
           const s = statsByRecette[r.id]
-          if (!s || s.count === 0) return <Text type="secondary" style={{ fontSize: 12 }}>Aucune fabrication</Text>
+          if (!s || s.count === 0) return <Text type="secondary" style={{ fontSize: 13 }}>Aucune fabrication</Text>
           const taux = s.totalTheorique > 0 ? (s.totalPerte / s.totalTheorique) * 100 : 0
           return (
             <Tooltip title={`${s.count} fabrication(s) — ${fmtNum(s.totalPerte)} ${r.produit_unite} perdus au total`}>
@@ -252,7 +301,7 @@ export default function Production() {
                 <Tag color={taux === 0 ? 'green' : taux < 5 ? 'orange' : 'red'}>
                   {taux.toFixed(1)} %
                 </Tag>
-                <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
+                <div style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>
                   {s.count} fabrication{s.count > 1 ? 's' : ''}
                 </div>
               </div>
@@ -265,28 +314,25 @@ export default function Production() {
     cols.push({
       title: 'Actions',
       key: 'actions',
-      width: 150,
+      width: 210,
       render: (_, r) => (
-        <Space size={4}>
-          <Tooltip title="Lancer une fabrication">
-            <Button
-              type="primary" icon={<ThunderboltOutlined />} size="small"
-              style={{ background: '#10b981', borderColor: '#10b981' }}
-              onClick={() => openFabriquer(r)}
-            />
-          </Tooltip>
-          <Tooltip title="Modifier la recette">
-            <Button icon={<EditOutlined />} size="small" onClick={() => openEditRecette(r)} />
-          </Tooltip>
-          <Tooltip title="Supprimer la recette">
-            <Popconfirm
-              title="Supprimer cette recette ?" okText="Oui" cancelText="Non"
-              onConfirm={() => handleDeleteRecette(r.id)}
-            >
-              <Button icon={<DeleteOutlined />} size="small" danger />
-            </Popconfirm>
-          </Tooltip>
-        </Space>
+        <RowActions
+          principales={[
+            { key: 'fabriquer', label: 'Fabriquer', icon: <ThunderboltOutlined />, primary: true, onClick: () => openFabriquer(r) },
+          ]}
+          autres={[
+            { key: 'modifier', label: 'Modifier la recette', icon: <EditOutlined />, onClick: () => openEditRecette(r) },
+            {
+              key: 'supprimer', label: 'Supprimer la recette', icon: <DeleteOutlined />, danger: true,
+              onClick: () => handleDeleteRecette(r.id),
+              confirm: {
+                titre: `Supprimer la recette de « ${r.produit_nom} » ?`,
+                texte: 'Seule la recette est supprimée : le produit fini et son stock restent dans le catalogue.',
+                okText: 'Oui, supprimer',
+              },
+            },
+          ]}
+        />
       ),
     })
 
@@ -325,7 +371,7 @@ export default function Production() {
             +{fmtQte(r.quantite_reelle, r.produit_unite)}
           </Text>
           {r.perte > 0 && (
-            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+            <div style={{ fontSize: 13, color: '#64748b' }}>
               théorique : {fmtQte(r.quantite_produite, r.produit_unite)}
             </div>
           )}
@@ -338,7 +384,7 @@ export default function Production() {
       width: 130,
       render: (_, r) => r.perte > 0
         ? <Tag color="red">−{fmtQte(r.perte, r.produit_unite)}</Tag>
-        : <Text type="secondary" style={{ fontSize: 12 }}>—</Text>,
+        : <Text type="secondary" style={{ fontSize: 13 }}>—</Text>,
     },
     ...(settings.prodAfficherCout !== false ? [{
       title: 'Coût de revient',
@@ -347,7 +393,7 @@ export default function Production() {
       render: (_, r) => r.cout_production > 0 ? (
         <div>
           <Text strong style={{ color: '#8b5cf6' }}>{r.cout_production.toFixed(2)} MAD</Text>
-          <div style={{ fontSize: 11, color: '#94a3b8' }}>
+          <div style={{ fontSize: 13, color: '#64748b' }}>
             {r.cout_unitaire.toFixed(3)} MAD / {r.produit_unite}
           </div>
         </div>
@@ -360,37 +406,62 @@ export default function Production() {
       render: (v) => v ? <Text type="secondary">{v}</Text> : '—',
     },
     {
-      title: '',
+      title: 'Actions',
       key: 'actions',
-      width: 60,
+      width: 120,
       render: (_, r) => (
-        <Popconfirm
-          title="Annuler cette fabrication ?"
-          description="Les ingrédients consommés seront remis en stock et le produit fini sera retiré."
-          onConfirm={() => handleAnnuler(r.id)}
-          okText="Annuler la fabrication"
-          okButtonProps={{ danger: true }}
-          cancelText="Garder"
-        >
-          <Tooltip title="Annuler la fabrication">
-            <Button icon={<RollbackOutlined />} size="small" danger />
-          </Tooltip>
-        </Popconfirm>
+        <RowActions
+          autres={[
+            {
+              key: 'annuler', label: 'Annuler la fabrication', icon: <RollbackOutlined />, danger: true,
+              onClick: () => handleAnnuler(r.id),
+              confirm: {
+                titre: 'Annuler cette fabrication ?',
+                texte: 'Les ingrédients consommés seront remis en stock et le produit fini sera retiré du stock.',
+                okText: 'Oui, annuler la fabrication',
+              },
+            },
+          ]}
+        />
       ),
     },
   ]
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <Title level={4} style={{ margin: 0, color: '#1e293b' }}>Production</Title>
-        {activeTab === 'recettes' && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={openNewRecette}
-            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+      <PageEnTete
+        titre="Production"
+        actions={<>
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            title="Options d'affichage"
+            content={
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 280 }}>
+                {[
+                  { cle: 'prodAfficherBatches', label: 'Afficher les batches possibles' },
+                  { cle: 'prodAfficherStats',   label: 'Afficher le taux de perte moyen' },
+                  { cle: 'prodAfficherCout',    label: 'Afficher le coût de revient' },
+                ].map(o => (
+                  <label key={o.cle} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, cursor: 'pointer' }}>
+                    <span>{o.label}</span>
+                    <Switch checked={settings[o.cle] !== false} onChange={(v) => changerOption(o.cle, v)} />
+                  </label>
+                ))}
+              </div>
+            }
+          >
+            <Button icon={<SettingOutlined />}>Options d'affichage</Button>
+          </Popover>
+          <Button icon={<PlusOutlined />} onClick={openNewRecette}>
             Nouvelle recette
           </Button>
-        )}
-      </div>
+          <Button type="primary" icon={<ThunderboltOutlined />} onClick={openFabriquerChoix}
+            style={{ background: '#10b981', borderColor: '#10b981' }}>
+            Lancer une fabrication
+          </Button>
+        </>}
+      />
 
       <Tabs
         activeKey={activeTab}
@@ -408,6 +479,7 @@ export default function Production() {
                   loading={loading}
                   pagination={{ pageSize: 10, showTotal: (t) => `${t} recette(s)` }}
                   locale={{ emptyText: 'Aucune recette. Créez-en une pour commencer.' }}
+                  onRow={(r) => ({ onClick: () => openEditRecette(r), style: { cursor: 'pointer' } })}
                 />
               </div>
             ),
@@ -441,14 +513,17 @@ export default function Production() {
         cancelText="Annuler"
         confirmLoading={recetteLoading}
         width={660}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={recetteForm} layout="vertical" onFinish={handleSaveRecette} style={{ marginTop: 16 }}>
           {!editingRecette && (
             <>
-              <Divider orientation="left" orientationMargin={0} style={{ fontSize: 13, color: '#64748b', marginTop: 0 }}>
-                Produit fini
+              <Divider titlePlacement="start" style={{ fontSize: 14, color: '#64748b', marginTop: 0 }}>
+                Produit fini (nouveau produit)
               </Divider>
+              <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
+                Le produit fini est créé dans le catalogue en même temps que la recette (stock de départ : 0).
+              </Text>
               <Row gutter={12}>
                 <Col span={16}>
                   <Form.Item name="nom" label="Nom du produit" rules={[{ required: true, message: 'Requis' }]}>
@@ -456,7 +531,14 @@ export default function Production() {
                   </Form.Item>
                 </Col>
                 <Col span={8}>
-                  <Form.Item name="reference" label="Référence" rules={[{ required: true, message: 'Requis' }]}>
+                  <Form.Item name="reference" label="Référence" rules={[
+                    { required: true, message: 'Requis' },
+                    {
+                      validator: (_, v) => v && produits.some(p => p.reference === v)
+                        ? Promise.reject(new Error('Cette référence produit est déjà utilisée'))
+                        : Promise.resolve(),
+                    },
+                  ]}>
                     <Input placeholder="Ex : CRE-001" />
                   </Form.Item>
                 </Col>
@@ -498,7 +580,7 @@ export default function Production() {
             </Row>
           )}
 
-          <Divider orientation="left" orientationMargin={0} style={{ fontSize: 13, color: '#64748b' }}>
+          <Divider titlePlacement="start" style={{ fontSize: 14, color: '#64748b' }}>
             Ingrédients
           </Divider>
 
@@ -562,19 +644,40 @@ export default function Production() {
 
       {/* Modal Fabriquer */}
       <Modal
-        title={`Lancer une fabrication — ${fabRecette?.produit_nom}`}
+        title={fabRecette ? `Lancer une fabrication — ${fabRecette.produit_nom}` : 'Lancer une fabrication'}
         open={fabModal}
         onCancel={() => setFabModal(false)}
         onOk={() => fabForm.submit()}
         okText="Lancer la production"
-        okButtonProps={{ style: { background: '#10b981', borderColor: '#10b981' } }}
+        okButtonProps={{ disabled: !fabRecette, style: fabRecette ? { background: '#10b981', borderColor: '#10b981' } : undefined }}
         cancelText="Annuler"
         confirmLoading={fabLoading}
-        destroyOnClose
+        destroyOnHidden
       >
+        {fabChoix && (
+          <div style={{ marginBottom: 16 }}>
+            <Text strong style={{ display: 'block', marginBottom: 6 }}>Que voulez-vous fabriquer ?</Text>
+            <Select
+              showSearch
+              autoFocus={!fabRecette}
+              style={{ width: '100%' }}
+              placeholder="Choisir une recette (nom du produit fini)"
+              value={fabRecette?.id}
+              onChange={choisirRecetteFab}
+              optionFilterProp="label"
+              options={recettes.map(r => ({
+                value: r.id,
+                label: `${r.produit_nom} (${r.produit_reference}) — ${fmtQte(r.quantite_produite, r.produit_unite)} par batch`,
+              }))}
+            />
+          </div>
+        )}
+        {fabChoix && !fabRecette && (
+          <Alert type="info" showIcon title="Choisissez la recette à fabriquer pour voir les ingrédients nécessaires." />
+        )}
         {fabRecette && (
           <div style={{ background: '#f8fafc', borderRadius: 8, padding: 12, marginBottom: 16, border: '1px solid #e2e8f0' }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 13 }}>
               Recette — {fmtQte(fabRecette.quantite_produite, fabRecette.produit_unite)} par batch
             </Text>
             <div style={{ marginTop: 8 }}>
@@ -593,7 +696,8 @@ export default function Production() {
             </div>
           </div>
         )}
-        <Form form={fabForm} layout="vertical" onFinish={handleFabriquer} onValuesChange={onFabValuesChange}>
+        <Form form={fabForm} layout="vertical" onFinish={handleFabriquer} onValuesChange={onFabValuesChange}
+          style={{ display: fabRecette ? undefined : 'none' }}>
           <Form.Item
             name="nombre_batches"
             label="Nombre de batches"

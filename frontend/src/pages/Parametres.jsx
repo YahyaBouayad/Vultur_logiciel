@@ -1,18 +1,20 @@
 import {
   Form, Input, InputNumber, Button, Typography, Tabs,
   message, Divider, Row, Col, Card, Select, Alert,
-  Upload, ColorPicker, Tooltip, Switch
+  Upload, ColorPicker, Switch
 } from 'antd'
 import {
   BankOutlined, FileTextOutlined, LockOutlined, SaveOutlined,
   InfoCircleOutlined, UploadOutlined, DeleteOutlined, BgColorsOutlined,
-  PercentageOutlined, ExperimentOutlined, EyeOutlined, MedicineBoxOutlined,
+  PercentageOutlined, MedicineBoxOutlined, SafetyOutlined,
 } from '@ant-design/icons'
 import { useEffect, useState } from 'react'
+import PageEnTete from '../components/PageEnTete'
+import usePersistentState from '../hooks/usePersistentState'
 import { useSettings } from '../context/SettingsContext'
 import api from '../api/axios'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 function SectionTitle({ icon, children }) {
   return (
@@ -39,6 +41,15 @@ function resizeImage(dataUrl, maxW = 400, maxH = 160) {
   })
 }
 
+// Clé de remontage : quand ces réglages changent (chargement, enregistrement), le composant
+// repart des nouvelles valeurs (remplace l'ancienne resynchronisation par useEffect).
+const cleReglages = (settings, champs) => JSON.stringify(champs.map(k => settings?.[k] ?? null))
+
+const CHAMPS_PDF = [
+  'logo', 'signature', 'cachet', 'couleurPrimaire', 'couleurAccent',
+  'conditionsPaiement', 'mentionsLegales', 'piedDePage', 'afficherRemise',
+]
+
 /* ─── Onglet : Ma société ─────────────────────────────────── */
 function OngletSociete({ settings, saveSettings }) {
   const [form] = Form.useForm()
@@ -53,7 +64,7 @@ function OngletSociete({ settings, saveSettings }) {
     <Form form={form} layout="vertical" onFinish={onSave} style={{ maxWidth: 700 }}>
       <Alert
         type="info" showIcon icon={<InfoCircleOutlined />}
-        message="Ces informations apparaissent en en-tête de vos factures et bons de livraison PDF."
+        title="Ces informations apparaissent en en-tête de vos factures et bons de livraison PDF."
         style={{ marginBottom: 24, borderRadius: 8 }}
       />
       <SectionTitle icon={<BankOutlined />}>Identification</SectionTitle>
@@ -107,7 +118,10 @@ function OngletSociete({ settings, saveSettings }) {
 
       <Divider />
       <SectionTitle icon={<BankOutlined />}>Comptes bancaires</SectionTitle>
-      <ComptеsBancaires settings={settings} saveSettings={saveSettings} />
+      <ComptеsBancaires
+        key={cleReglages(settings, ['rib1', 'rib1Label', 'rib2', 'rib2Label', 'rib3', 'rib3Label', 'ribActif'])}
+        settings={settings} saveSettings={saveSettings}
+      />
     </Form>
   )
 }
@@ -131,17 +145,6 @@ function ComptеsBancaires({ settings, saveSettings }) {
   })
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    setValues({
-      rib1:      settings.rib1      || '',
-      rib1Label: settings.rib1Label || '',
-      rib2:      settings.rib2      || '',
-      rib2Label: settings.rib2Label || '',
-      rib3:      settings.rib3      || '',
-      rib3Label: settings.rib3Label || '',
-      ribActif:  settings.ribActif  || 1,
-    })
-  }, [settings])
 
   const set = (field, val) => setValues(prev => ({ ...prev, [field]: val }))
 
@@ -157,7 +160,7 @@ function ComptеsBancaires({ settings, saveSettings }) {
 
   return (
     <div style={{ maxWidth: 700 }}>
-      <Text type="secondary" style={{ display: 'block', marginBottom: 16, fontSize: 12 }}>
+      <Text type="secondary" style={{ display: 'block', marginBottom: 16, fontSize: 14 }}>
         Le compte marqué <Text strong>Actif</Text> apparaît dans les PDFs (factures, bons de livraison).
       </Text>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -190,7 +193,7 @@ function ComptеsBancaires({ settings, saveSettings }) {
                 {isActif && (
                   <span style={{
                     background: '#1e293b', color: '#fff', borderRadius: 6,
-                    fontSize: 10, fontWeight: 700, padding: '2px 8px', letterSpacing: 0.5,
+                    fontSize: 12, fontWeight: 700, padding: '2px 8px', letterSpacing: 0.5,
                   }}>
                     ACTIF — affiché dans les PDFs
                   </span>
@@ -198,7 +201,7 @@ function ComptеsBancaires({ settings, saveSettings }) {
               </div>
               <div style={{ display: 'flex', gap: 12 }} onClick={e => e.stopPropagation()}>
                 <div style={{ flex: '0 0 180px' }}>
-                  <Text type="secondary" style={{ fontSize: 11, display: 'block', marginBottom: 4 }}>Intitulé (ex. Banque Populaire)</Text>
+                  <Text type="secondary" style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>Intitulé (ex. Banque Populaire)</Text>
                   <Input
                     value={values[labelKey]}
                     onChange={e => set(labelKey, e.target.value)}
@@ -207,7 +210,7 @@ function ComptеsBancaires({ settings, saveSettings }) {
                   />
                 </div>
                 <div style={{ flex: 1 }}>
-                  <Text type="secondary" style={{ fontSize: 11, display: 'block', marginBottom: 4 }}>RIB</Text>
+                  <Text type="secondary" style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>RIB</Text>
                   <Input
                     value={values[ribKey]}
                     onChange={e => set(ribKey, e.target.value)}
@@ -239,12 +242,6 @@ function OngletNumerotationDA({ settings, saveSettings, annee2 }) {
   const [duree, setDuree]             = useState(settings.dureeArchivageDemandes || 90)
   const [saving, setSaving]           = useState(false)
 
-  useEffect(() => {
-    setPrefixe(settings.prefixeDemande || 'DA')
-    setCompteur(settings.compteurDemande || 1)
-    setCompteurInput(settings.compteurDemande || 1)
-    setDuree(settings.dureeArchivageDemandes || 90)
-  }, [settings])
 
   const save = async () => {
     setSaving(true)
@@ -268,7 +265,7 @@ function OngletNumerotationDA({ settings, saveSettings, annee2 }) {
           <div style={{ marginBottom: 12 }}>
             <Text strong>Préfixe</Text>
             <br />
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 14 }}>
               Format : <Text code>{prefixe}-001/{annee2}</Text>
             </Text>
           </div>
@@ -302,7 +299,7 @@ function OngletNumerotationDA({ settings, saveSettings, annee2 }) {
           <div style={{ marginTop: 16 }}>
             <Text strong>Durée de visibilité des demandes non validées</Text>
             <br />
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 14 }}>
               Les demandes brouillon / envoyées / annulées sont masquées après ce délai.
             </Text>
             <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
@@ -311,13 +308,13 @@ function OngletNumerotationDA({ settings, saveSettings, annee2 }) {
                 value={duree}
                 onChange={v => setDuree(v ?? 90)}
                 style={{ width: 120 }}
-                addonAfter="jours"
+                suffix="jours"
               />
             </div>
           </div>
         </Col>
         <Col span={12} style={{ textAlign: 'center' }}>
-          <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+          <Text type="secondary" style={{ fontSize: 14, display: 'block', marginBottom: 8 }}>
             Aperçu — prochaine demande
           </Text>
           <div style={{
@@ -330,7 +327,7 @@ function OngletNumerotationDA({ settings, saveSettings, annee2 }) {
           </div>
           {compteurInput !== compteur && (
             <div style={{ marginTop: 8 }}>
-              <Text type="warning" style={{ fontSize: 12 }}>
+              <Text type="warning" style={{ fontSize: 14 }}>
                 Modification non sauvegardée (actuel : {compteur})
               </Text>
             </div>
@@ -391,7 +388,7 @@ function OngletFacturation({ settings, saveSettings }) {
             label={<span style={{ fontWeight: 600, fontSize: 14 }}>Taux de TVA appliqué</span>}
             tooltip="Ce taux est appliqué sur toutes les factures PDF. Mettez 0% si vous êtes exonéré."
           >
-            <InputNumber min={0} max={100} precision={1} style={{ width: '100%' }} addonAfter="%" size="large" />
+            <InputNumber min={0} max={100} precision={1} style={{ width: '100%' }} suffix="%" size="large" />
           </Form.Item>
         </Col>
         <Col span={16}>
@@ -420,7 +417,7 @@ function OngletFacturation({ settings, saveSettings }) {
             <div style={{ marginBottom: 6 }}>
               <Text strong>Prochain numéro de facture</Text>
               <br />
-              <Text type="secondary" style={{ fontSize: 12 }}>
+              <Text type="secondary" style={{ fontSize: 14 }}>
                 Format : <Text code>FAC-{'{'} x {'}'}/{annee2}</Text> — s'incrémente automatiquement à chaque facture créée.
               </Text>
             </div>
@@ -445,7 +442,7 @@ function OngletFacturation({ settings, saveSettings }) {
           </Col>
           <Col span={12}>
             <div style={{ textAlign: 'center' }}>
-              <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+              <Text type="secondary" style={{ fontSize: 14, display: 'block', marginBottom: 8 }}>
                 Aperçu — prochaine facture
               </Text>
               <div style={{
@@ -458,7 +455,7 @@ function OngletFacturation({ settings, saveSettings }) {
               </div>
               {compteurInput !== compteur && (
                 <div style={{ marginTop: 8 }}>
-                  <Text type="warning" style={{ fontSize: 12 }}>
+                  <Text type="warning" style={{ fontSize: 14 }}>
                     Modification non sauvegardée (actuel : {compteur})
                   </Text>
                 </div>
@@ -472,7 +469,10 @@ function OngletFacturation({ settings, saveSettings }) {
 
       {/* Numérotation demandes d'achat */}
       <SectionTitle icon={<FileTextOutlined />}>Numérotation des demandes d'achat</SectionTitle>
-      <OngletNumerotationDA settings={settings} saveSettings={saveSettings} annee2={annee2} />
+      <OngletNumerotationDA
+        key={cleReglages(settings, ['prefixeDemande', 'compteurDemande', 'dureeArchivageDemandes'])}
+        settings={settings} saveSettings={saveSettings} annee2={annee2}
+      />
 
       <Divider />
       <SectionTitle icon={<FileTextOutlined />}>Devise &amp; conditions de paiement</SectionTitle>
@@ -489,7 +489,7 @@ function OngletFacturation({ settings, saveSettings }) {
         <Col span={12}>
           <Form.Item name="delaiPaiement" label="Délai de paiement par défaut"
             tooltip="Sert à calculer la date d'échéance">
-            <InputNumber min={0} max={365} style={{ width: '100%' }} addonAfter="jours" />
+            <InputNumber min={0} max={365} style={{ width: '100%' }} suffix="jours" />
           </Form.Item>
         </Col>
       </Row>
@@ -514,17 +514,6 @@ function OngletPDF({ settings, saveSettings }) {
   const [piedPage,          setPiedPage]          = useState(settings.piedDePage        || '')
   const [afficherRemise,    setAfficherRemise]    = useState(settings.afficherRemise !== false)
 
-  useEffect(() => {
-    setLogoPreview(settings.logo || null)
-    setSignaturePreview(settings.signature || null)
-    setCachetPreview(settings.cachet || null)
-    setCouleurPrimaire(settings.couleurPrimaire || '#1e293b')
-    setCouleurAccent(settings.couleurAccent || '#10b981')
-    setConditions(settings.conditionsPaiement || '')
-    setMentions(settings.mentionsLegales || '')
-    setPiedPage(settings.piedDePage || '')
-    setAfficherRemise(settings.afficherRemise !== false)
-  }, [settings])
 
   const handleRemiseToggle = (val) => {
     setAfficherRemise(val)
@@ -614,7 +603,7 @@ function OngletPDF({ settings, saveSettings }) {
         }}>
           {logoPreview
             ? <img src={logoPreview} alt="logo" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
-            : <Text type="secondary" style={{ fontSize: 12, textAlign: 'center', padding: 16 }}>
+            : <Text type="secondary" style={{ fontSize: 14, textAlign: 'center', padding: 16 }}>
                 Aucun logo<br />Aperçu ici
               </Text>
           }
@@ -632,7 +621,7 @@ function OngletPDF({ settings, saveSettings }) {
               Supprimer le logo
             </Button>
           )}
-          <Text type="secondary" style={{ fontSize: 12, lineHeight: 1.5 }}>
+          <Text type="secondary" style={{ fontSize: 14, lineHeight: 1.5 }}>
             Formats : PNG, JPG, SVG<br />
             Fond transparent recommandé (PNG)<br />
             Taille idéale : 400 × 160 px max
@@ -644,7 +633,7 @@ function OngletPDF({ settings, saveSettings }) {
 
       {/* SIGNATURE & CACHET */}
       <SectionTitle icon={<UploadOutlined />}>Signature & Cachet de la société</SectionTitle>
-      <Text type="secondary" style={{ display: 'block', marginBottom: 16, fontSize: 12 }}>
+      <Text type="secondary" style={{ display: 'block', marginBottom: 16, fontSize: 14 }}>
         Ces visuels apparaissent dans la zone de signature de vos BL et factures PDF.
       </Text>
       <div style={{ display: 'flex', gap: 40, marginBottom: 24, flexWrap: 'wrap' }}>
@@ -660,7 +649,7 @@ function OngletPDF({ settings, saveSettings }) {
           }}>
             {signaturePreview
               ? <img src={signaturePreview} alt="signature" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
-              : <Text type="secondary" style={{ fontSize: 12, textAlign: 'center', padding: 12 }}>Aucune signature<br />Aperçu ici</Text>
+              : <Text type="secondary" style={{ fontSize: 14, textAlign: 'center', padding: 12 }}>Aucune signature<br />Aperçu ici</Text>
             }
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -676,7 +665,7 @@ function OngletPDF({ settings, saveSettings }) {
               </Button>
             )}
           </div>
-          <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
+          <Text type="secondary" style={{ fontSize: 13, display: 'block', marginTop: 8 }}>
             PNG fond transparent recommandé
           </Text>
         </div>
@@ -692,7 +681,7 @@ function OngletPDF({ settings, saveSettings }) {
           }}>
             {cachetPreview
               ? <img src={cachetPreview} alt="cachet" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
-              : <Text type="secondary" style={{ fontSize: 11, textAlign: 'center', padding: 12 }}>Aucun cachet</Text>
+              : <Text type="secondary" style={{ fontSize: 13, textAlign: 'center', padding: 12 }}>Aucun cachet</Text>
             }
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -708,7 +697,7 @@ function OngletPDF({ settings, saveSettings }) {
               </Button>
             )}
           </div>
-          <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
+          <Text type="secondary" style={{ fontSize: 13, display: 'block', marginTop: 8 }}>
             PNG fond transparent recommandé
           </Text>
         </div>
@@ -722,7 +711,7 @@ function OngletPDF({ settings, saveSettings }) {
         <Col>
           <div style={{ marginBottom: 8 }}>
             <Text strong style={{ fontSize: 13 }}>Couleur principale</Text><br />
-            <Text type="secondary" style={{ fontSize: 12 }}>En-tête, tableau, boutons</Text>
+            <Text type="secondary" style={{ fontSize: 14 }}>En-tête, tableau, boutons</Text>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <ColorPicker
@@ -743,7 +732,7 @@ function OngletPDF({ settings, saveSettings }) {
         <Col>
           <div style={{ marginBottom: 8 }}>
             <Text strong style={{ fontSize: 13 }}>Couleur d'accent</Text><br />
-            <Text type="secondary" style={{ fontSize: 12 }}>Totaux, montants, soulignements</Text>
+            <Text type="secondary" style={{ fontSize: 14 }}>Totaux, montants, soulignements</Text>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <ColorPicker
@@ -773,7 +762,7 @@ function OngletPDF({ settings, saveSettings }) {
           <Text style={{ color: couleurAccent, fontWeight: 700, fontSize: 14 }}>FAC-2026-0001</Text>
         </div>
         <div style={{ background: '#f8fafc', padding: '10px 16px', display: 'flex', justifyContent: 'space-between' }}>
-          <Text style={{ color: '#64748b', fontSize: 12 }}>Total TTC :</Text>
+          <Text style={{ color: '#64748b', fontSize: 14 }}>Total TTC :</Text>
           <Text style={{ color: couleurAccent, fontWeight: 700, fontSize: 13 }}>13 800,00 MAD</Text>
         </div>
       </div>
@@ -797,7 +786,7 @@ function OngletPDF({ settings, saveSettings }) {
         <div>
           <Text strong>Colonne remise dans les BL et factures PDF</Text>
           <br />
-          <Text type="secondary" style={{ fontSize: 12 }}>
+          <Text type="secondary" style={{ fontSize: 14 }}>
             {afficherRemise
               ? 'Une colonne "Remise %" apparaît dans le tableau des articles.'
               : 'Les remises sont appliquées dans les totaux mais la colonne est masquée.'}
@@ -813,7 +802,7 @@ function OngletPDF({ settings, saveSettings }) {
         <Col span={24}>
           <div style={{ marginBottom: 6 }}>
             <Text strong>Conditions de paiement</Text>
-            <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
+            <Text type="secondary" style={{ fontSize: 14, marginLeft: 8 }}>
               Affiché en bas de chaque facture
             </Text>
           </div>
@@ -828,7 +817,7 @@ function OngletPDF({ settings, saveSettings }) {
         <Col span={24}>
           <div style={{ marginBottom: 6 }}>
             <Text strong>Mentions légales</Text>
-            <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
+            <Text type="secondary" style={{ fontSize: 14, marginLeft: 8 }}>
               Affiché en bas de tous les documents
             </Text>
           </div>
@@ -843,7 +832,7 @@ function OngletPDF({ settings, saveSettings }) {
         <Col span={24}>
           <div style={{ marginBottom: 6 }}>
             <Text strong>Pied de page personnalisé</Text>
-            <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
+            <Text type="secondary" style={{ fontSize: 14, marginLeft: 8 }}>
               Remplace le pied de page par défaut (coordonnées société + numéro de page)
             </Text>
           </div>
@@ -861,60 +850,6 @@ function OngletPDF({ settings, saveSettings }) {
         style={{ background: '#1e293b', borderColor: '#1e293b' }}>
         Enregistrer les textes
       </Button>
-    </div>
-  )
-}
-
-/* ─── Onglet : Production ────────────────────────────────── */
-function OngletProduction({ settings, saveSettings }) {
-  const toggle = (key, label) => (val) => {
-    saveSettings({ [key]: val })
-    message.success(val ? `${label} activé` : `${label} désactivé`)
-  }
-
-  const items = [
-    {
-      key: 'prodAfficherCout',
-      label: 'Coût de revient',
-      desc: 'Affiche le coût total de production et le coût unitaire dans l\'historique des fabrications.',
-    },
-    {
-      key: 'prodAfficherBatches',
-      label: 'Batches réalisables',
-      desc: 'Affiche sur chaque recette le nombre maximum de batches pouvant être lancés avec le stock actuel.',
-    },
-    {
-      key: 'prodAfficherStats',
-      label: 'Statistiques de pertes',
-      desc: 'Affiche sur chaque recette le taux de perte moyen calculé sur l\'historique de production.',
-    },
-  ]
-
-  return (
-    <div style={{ maxWidth: 680 }}>
-      <SectionTitle icon={<EyeOutlined />}>Affichage des données de production</SectionTitle>
-      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden' }}>
-        {items.map((item, i) => (
-          <div key={item.key} style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            padding: '16px 20px',
-            borderBottom: i < items.length - 1 ? '1px solid #e2e8f0' : 'none',
-          }}>
-            <div>
-              <Text strong style={{ fontSize: 14 }}>{item.label}</Text>
-              <br />
-              <Text type="secondary" style={{ fontSize: 12 }}>{item.desc}</Text>
-            </div>
-            <Switch
-              checked={settings[item.key] !== false}
-              onChange={toggle(item.key, item.label)}
-              checkedChildren="Affiché"
-              unCheckedChildren="Masqué"
-              style={{ flexShrink: 0, marginLeft: 24 }}
-            />
-          </div>
-        ))}
-      </div>
     </div>
   )
 }
@@ -1001,14 +936,14 @@ function LogoOfficine({ settings, saveSettings }) {
       }}>
         {logo
           ? <img src={logo} alt="logo pharmacie" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
-          : <Text type="secondary" style={{ fontSize: 12, textAlign: 'center', padding: 16 }}>Aucun logo<br />Aperçu ici</Text>}
+          : <Text type="secondary" style={{ fontSize: 14, textAlign: 'center', padding: 16 }}>Aucun logo<br />Aperçu ici</Text>}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <Upload accept="image/png,image/jpeg,image/svg+xml,image/webp" showUploadList={false} beforeUpload={handleUpload}>
           <Button icon={<UploadOutlined />}>{logo ? 'Changer le logo' : 'Télécharger le logo'}</Button>
         </Upload>
         {logo && <Button icon={<DeleteOutlined />} danger onClick={handleRemove}>Supprimer le logo</Button>}
-        <Text type="secondary" style={{ fontSize: 12, lineHeight: 1.5 }}>
+        <Text type="secondary" style={{ fontSize: 14, lineHeight: 1.5 }}>
           Apparaît en haut des factures Hulio.<br />PNG à fond transparent recommandé.
         </Text>
       </div>
@@ -1047,7 +982,7 @@ function OngletOfficine({ settings, saveSettings }) {
     <Form form={form} layout="vertical" onFinish={onSave} style={{ maxWidth: 700 }}>
       <Alert
         type="info" showIcon icon={<InfoCircleOutlined />}
-        message="Ces informations remplissent la facture médicaments (format ANAM tiers payant) des traitements Hulio. Les champs laissés vides reprennent ceux de « Ma société »."
+        title="Ces informations remplissent la facture médicaments (format ANAM tiers payant) des traitements Hulio. Les champs laissés vides reprennent ceux de « Ma société »."
         style={{ marginBottom: 24, borderRadius: 8 }}
       />
       <SectionTitle icon={<UploadOutlined />}>Logo de la pharmacie</SectionTitle>
@@ -1120,7 +1055,7 @@ function OngletOfficine({ settings, saveSettings }) {
         <Col span={8}>
           <Form.Item name="tvaHulio" label="TVA sur les médicaments (%)"
             tooltip="Le PPM est un prix TTC. Ce taux sert à calculer le HT et la TVA collectée en comptabilité. À valider avec votre comptable.">
-            <InputNumber min={0} max={100} style={{ width: '100%' }} addonAfter="%" />
+            <InputNumber min={0} max={100} style={{ width: '100%' }} suffix="%" />
           </Form.Item>
         </Col>
       </Row>
@@ -1138,8 +1073,31 @@ function OngletOfficine({ settings, saveSettings }) {
 }
 
 /* ─── Page principale ────────────────────────────────────── */
+// L'onglet « Pharmacie (factures Hulio) » n'est utile qu'aux utilisateurs du module Hulio :
+// affiché si au moins un produit est suivi Hulio, si des informations d'officine sont déjà saisies
+// ou si des factures Hulio ont déjà été numérotées.
+const officineRenseignee = (settings) =>
+  Object.keys(settings || {}).some(k => k.startsWith('officine') && settings[k] != null && String(settings[k]).trim() !== '')
+
 export default function Parametres() {
   const { settings, saveSettings } = useSettings()
+  const [produitsHulio, setProduitsHulio] = useState(false)
+  const [onglet, setOnglet] = usePersistentState('parametres:onglet', 'societe')
+
+  useEffect(() => {
+    let actif = true
+    api.get('/produits')
+      .then(r => { if (actif) setProduitsHulio((r.data || []).some(p => p.suivi_hulio)) })
+      // En cas d'erreur de lecture, on affiche l'onglet plutôt que d'en couper l'accès
+      .catch(() => { if (actif) setProduitsHulio(true) })
+    return () => { actif = false }
+  }, [])
+
+  // Le compteur des factures Hulio avance côté serveur à chaque facture : s'il a dépassé 1,
+  // des factures Hulio existent (même si plus aucun produit n'est suivi) → l'onglet reste
+  // accessible pour la TVA Hulio et la numérotation
+  const afficherOfficine = produitsHulio || officineRenseignee(settings)
+    || Number(settings?.compteurFactureHulio || 1) > 1
 
   const tabItems = [
     {
@@ -1149,41 +1107,40 @@ export default function Parametres() {
     },
     {
       key: 'facturation',
-      label: <span><FileTextOutlined style={{ marginRight: 6 }} />Facturation</span>,
+      label: <span><FileTextOutlined style={{ marginRight: 6 }} />TVA et numéros de factures</span>,
       children: <OngletFacturation settings={settings} saveSettings={saveSettings} />,
     },
-    {
+    afficherOfficine && {
       key: 'officine',
-      label: <span><MedicineBoxOutlined style={{ marginRight: 6 }} />Officine (Hulio)</span>,
+      label: <span><MedicineBoxOutlined style={{ marginRight: 6 }} />Pharmacie (factures Hulio)</span>,
       children: <OngletOfficine settings={settings} saveSettings={saveSettings} />,
     },
     {
       key: 'pdf',
-      label: <span><BgColorsOutlined style={{ marginRight: 6 }} />Personnalisation PDF</span>,
-      children: <OngletPDF settings={settings} saveSettings={saveSettings} />,
-    },
-    {
-      key: 'production',
-      label: <span><ExperimentOutlined style={{ marginRight: 6 }} />Production</span>,
-      children: <OngletProduction settings={settings} saveSettings={saveSettings} />,
+      label: <span><BgColorsOutlined style={{ marginRight: 6 }} />Logo et apparence des PDF</span>,
+      children: <OngletPDF key={cleReglages(settings, CHAMPS_PDF)} settings={settings} saveSettings={saveSettings} />,
     },
     {
       key: 'compte',
-      label: <span><LockOutlined style={{ marginRight: 6 }} />Sécurité</span>,
+      label: <span><LockOutlined style={{ marginRight: 6 }} />Mot de passe</span>,
       children: <OngletCompte />,
     },
-  ]
+  ].filter(Boolean)
+
+  // Onglet mémorisé disparu (ex. ancien onglet Production) : on revient sur « Ma société »
+  const ongletActif = tabItems.some(t => t.key === onglet) ? onglet : 'societe'
 
   return (
     <div>
-      <div style={{ marginBottom: 24 }}>
-        <Title level={4} style={{ margin: 0, color: '#1e293b' }}>Paramètres</Title>
-        <Text type="secondary">Configuration de l'application et de votre société</Text>
-      </div>
+      <PageEnTete
+        titre="Paramètres"
+        sousTitre="Informations de votre société, factures, PDF et mot de passe"
+        icone={<SafetyOutlined style={{ color: '#64748b' }} />}
+      />
 
       <Card style={{ borderRadius: 10, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}
         styles={{ body: { padding: '24px 32px' } }}>
-        <Tabs items={tabItems} defaultActiveKey="societe" size="large" />
+        <Tabs items={tabItems} activeKey={ongletActif} onChange={setOnglet} size="large" />
       </Card>
     </div>
   )

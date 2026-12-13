@@ -1,12 +1,12 @@
 import {
   Table, Button, Input, Space, Tag, Typography, Modal, Form, InputNumber, Popconfirm,
-  message, Tooltip, Select, Radio, Checkbox, Alert, Progress, Segmented, Dropdown,
+  message, Tooltip, Select, Radio, Checkbox, Alert, Progress, Segmented,
   Spin, Empty, Card, Row, Col, Statistic,
 } from 'antd'
 import {
   PlusOutlined, SearchOutlined, DeleteOutlined, FilePdfOutlined, ArrowLeftOutlined,
   StopOutlined, CheckCircleOutlined, FolderOpenOutlined, EyeInvisibleOutlined,
-  CloudSyncOutlined, CloudOutlined, WarningOutlined, ImportOutlined, DownOutlined,
+  CloudSyncOutlined, CloudOutlined, WarningOutlined, ImportOutlined,
 } from '@ant-design/icons'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { pdf } from '@react-pdf/renderer'
@@ -14,6 +14,9 @@ import api from '../api/axios'
 import { useSettings } from '../context/SettingsContext'
 import FeuilleComptagePDF from '../components/pdf/FeuilleComptagePDF'
 import RapportInventairePDF from '../components/pdf/RapportInventairePDF'
+import RowActions from '../components/RowActions'
+import PageEnTete from '../components/PageEnTete'
+import useActionUrl from '../hooks/useActionUrl'
 import {
   TYPES_PRODUIT, TYPE_COLOR, MOTIFS_STOCK, STATUT_INVENTAIRE, perimetreLabel,
   fmtQte, fmtEcart, fmtMontant, fmtDateHeure, calculerTotauxEcarts, telechargerBlob, arrondiPy,
@@ -823,19 +826,72 @@ export default function Inventaire() {
     chargerListe()
   }
 
+  // ?ouvrir=<id> → ouvre l'inventaire ; ?nouveau=1 → fenêtre de création
+  useActionUrl({
+    pret: !loading,
+    onOuvrir: (id) => setOuvertId(id),
+    // Si un comptage est affiché, on revient d'abord à la liste (où se trouve la fenêtre de
+    // création) ; le démontage du comptage envoie les saisies non encore enregistrées (flush)
+    onNouveau: () => {
+      if (ouvertId) { setOuvertId(null); chargerListe() }
+      ouvrirCreation()
+    },
+  })
+
   if (ouvertId) return <ComptageInventaire key={ouvertId} inventaireId={ouvertId} onRetour={retourListe} />
+
+  const actionsInventaire = (r) => {
+    const enGeneration = pdfLoading === r.id
+    return {
+      principales: [
+        r.statut === 'en_cours'
+          ? { key: 'ouvrir', label: 'Compter', icon: <FolderOpenOutlined />, primary: true, onClick: () => setOuvertId(r.id) }
+          : { key: 'ouvrir', label: 'Consulter', icon: <FolderOpenOutlined />, onClick: () => setOuvertId(r.id) },
+      ],
+      autres: [
+        {
+          key: 'feuille', icon: <FilePdfOutlined />, disabled: enGeneration,
+          label: enGeneration ? 'PDF en cours de création…' : 'Feuille de comptage (PDF)',
+          onClick: () => telechargerPdf(r, 'feuille'),
+        },
+        {
+          key: 'rapport', icon: <FilePdfOutlined />, disabled: enGeneration,
+          label: r.statut === 'validé' ? 'Rapport d\'inventaire (PDF)' : 'Rapport provisoire (PDF)',
+          onClick: () => telechargerPdf(r, 'rapport'),
+        },
+        r.statut === 'en_cours' && {
+          key: 'annuler', label: 'Annuler l\'inventaire', icon: <StopOutlined />,
+          onClick: () => annuler(r.id),
+          confirm: {
+            titre: `Annuler l'inventaire ${r.numero} ?`,
+            texte: 'Le comptage sera abandonné. Le stock ne sera pas modifié.',
+            okText: 'Oui, annuler l\'inventaire',
+          },
+        },
+        r.statut !== 'validé' && {
+          key: 'supprimer', label: 'Supprimer l\'inventaire', icon: <DeleteOutlined />, danger: true,
+          onClick: () => supprimer(r.id),
+          confirm: {
+            titre: `Supprimer l'inventaire ${r.numero} ?`,
+            texte: 'Les quantités déjà comptées seront perdues. Le stock ne sera pas modifié.',
+            okText: 'Oui, supprimer',
+          },
+        },
+      ],
+    }
+  }
 
   const columns = [
     {
       title: 'Numéro', dataIndex: 'numero', key: 'numero', width: 140,
-      render: (v, r) => <a onClick={() => setOuvertId(r.id)} style={{ fontWeight: 600 }}>{v}</a>,
+      render: (v) => <Text strong style={{ color: '#1e40af' }}>{v}</Text>,
     },
     {
-      title: 'Date', dataIndex: 'date_creation', key: 'date', width: 150,
+      title: 'Date', dataIndex: 'date_creation', key: 'date', width: 170,
       render: (v, r) => (
         <div>
           <div>{fmtDateHeure(v)}</div>
-          {r.date_validation && <Text type="secondary" style={{ fontSize: 11 }}>Validé le {fmtDateHeure(r.date_validation)}</Text>}
+          {r.date_validation && <Text type="secondary" style={{ fontSize: 13 }}>Validé le {fmtDateHeure(r.date_validation)}</Text>}
         </div>
       ),
     },
@@ -858,7 +914,7 @@ export default function Inventaire() {
         const pct = r.nb_lignes ? Math.round((r.nb_comptees / r.nb_lignes) * 100) : 0
         return (
           <div>
-            <Text style={{ fontSize: 12 }}>{r.nb_comptees} / {r.nb_lignes} comptés</Text>
+            <Text style={{ fontSize: 13 }}>{r.nb_comptees} / {r.nb_lignes} comptés</Text>
             <Progress percent={pct} size="small" showInfo={false} style={{ margin: 0 }}
               strokeColor={pct === 100 ? '#16a34a' : '#3b82f6'} />
           </div>
@@ -872,55 +928,22 @@ export default function Inventaire() {
         : <Text strong style={{ color: v ? '#dc2626' : '#94a3b8' }}>{v ?? 0}</Text>,
     },
     {
-      title: 'Actions', key: 'actions', width: 200,
-      render: (_, r) => (
-        <Space size={4}>
-          <Tooltip title={r.statut === 'en_cours' ? 'Ouvrir / compter' : 'Consulter'}>
-            <Button size="small" type="primary" ghost icon={<FolderOpenOutlined />} onClick={() => setOuvertId(r.id)} />
-          </Tooltip>
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              items: [
-                { key: 'feuille', label: 'Feuille de comptage' },
-                { key: 'rapport', label: r.statut === 'validé' ? 'Rapport d\'inventaire' : 'Rapport provisoire' },
-              ],
-              onClick: ({ key }) => telechargerPdf(r, key),
-            }}
-          >
-            <Button size="small" icon={<FilePdfOutlined />} loading={pdfLoading === r.id}>
-              PDF <DownOutlined style={{ fontSize: 10 }} />
-            </Button>
-          </Dropdown>
-          {r.statut === 'en_cours' && (
-            <Tooltip title="Annuler l'inventaire">
-              <Popconfirm title="Annuler cet inventaire ?" okText="Oui" cancelText="Non" onConfirm={() => annuler(r.id)}>
-                <Button size="small" icon={<StopOutlined />} />
-              </Popconfirm>
-            </Tooltip>
-          )}
-          {r.statut !== 'validé' && (
-            <Tooltip title="Supprimer">
-              <Popconfirm title="Supprimer cet inventaire ?" description="Les comptages saisis seront perdus."
-                okText="Supprimer" okButtonProps={{ danger: true }} cancelText="Non" onConfirm={() => supprimer(r.id)}>
-                <Button size="small" danger icon={<DeleteOutlined />} />
-              </Popconfirm>
-            </Tooltip>
-          )}
-        </Space>
-      ),
+      title: 'Actions', key: 'actions', width: 210,
+      render: (_, r) => <RowActions {...actionsInventaire(r)} />,
     },
   ]
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <Title level={4} style={{ margin: 0, color: '#1e293b' }}>Inventaire</Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={ouvrirCreation}
-          style={{ background: '#1e293b', borderColor: '#1e293b' }}>
-          Nouvel inventaire
-        </Button>
-      </div>
+      <PageEnTete
+        titre="Inventaire"
+        actions={
+          <Button type="primary" icon={<PlusOutlined />} onClick={ouvrirCreation}
+            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+            Nouvel inventaire
+          </Button>
+        }
+      />
 
       <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
         <Table
@@ -930,6 +953,7 @@ export default function Inventaire() {
           loading={loading}
           pagination={{ pageSize: 20, showTotal: (t) => `${t} inventaire(s)` }}
           locale={{ emptyText: 'Aucun inventaire. Cliquez sur « Nouvel inventaire » pour commencer.' }}
+          onRow={(r) => ({ onClick: () => setOuvertId(r.id), style: { cursor: 'pointer' } })}
         />
       </div>
 

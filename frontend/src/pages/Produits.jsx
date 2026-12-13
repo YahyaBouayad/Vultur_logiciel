@@ -1,27 +1,34 @@
 import {
   Table, Button, Input, Space, Tag, Typography, Modal, Form,
-  InputNumber, Drawer, Timeline, Popconfirm, message, Tooltip,
-  Card, Row, Col, Statistic, Segmented, Select, DatePicker, Checkbox
+  InputNumber, Drawer, Timeline, message, Tooltip,
+  Card, Row, Col, Statistic, Segmented, Select, DatePicker, Checkbox, Descriptions,
 } from 'antd'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
   PlusCircleOutlined, MinusCircleOutlined, HistoryOutlined, BellOutlined,
   ExclamationCircleOutlined, WarningOutlined, EyeInvisibleOutlined,
   AppstoreOutlined, RiseOutlined, FilePdfOutlined, FileExcelOutlined, BarChartOutlined,
+  ShoppingCartOutlined,
 } from '@ant-design/icons'
 import { useEffect, useState, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { pdf } from '@react-pdf/renderer'
 import dayjs from 'dayjs'
 import api from '../api/axios'
 import { useSettings } from '../context/SettingsContext'
 import EtatStockPDF from '../components/pdf/EtatStockPDF'
+import RowActions from '../components/RowActions'
+import PageEnTete from '../components/PageEnTete'
+import useActionUrl from '../hooks/useActionUrl'
+import usePersistentState from '../hooks/usePersistentState'
 import { MOTIFS_STOCK, motifLabel, etatStockCsv, telechargerCsv, telechargerBlob, fmtDateHeure } from '../utils/stock'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 const { Option } = Select
 
 const SEUIL = 5
 const UNITES = ['unité', 'kg', 'g', 'L', 'mL']
+const FILTRES = ['all', 'rupture', 'faible', 'ignore', 'hulio']
 
 const TYPES_PRODUIT = [
   'Dispositif médical classé 1',
@@ -51,13 +58,21 @@ function stockTag(stock, unite, ignoree) {
   return               <Tag color="success"     style={{ fontWeight: 600 }}>{label}</Tag>
 }
 
+// Produit à réapprovisionner : rupture ou stock faible, alerte non ignorée
+const enAlerte = (p) => !p.alerte_ignoree && Number(p.stock) <= SEUIL
+
+// Quantité proposée pour une demande d'achat : de quoi remonter à 2 × le seuil d'alerte
+// (simple proposition, modifiable dans la demande d'achat)
+const quantiteProposee = (p) => Math.max(1, Math.ceil(2 * SEUIL - Math.max(0, Number(p.stock) || 0)))
+
 export default function Produits() {
+  const navigate = useNavigate()
   const [produits, setProduits]           = useState([])
-  const [filtered, setFiltered]           = useState([])
-  const [loading, setLoading]             = useState(false)
+  const [loading, setLoading]             = useState(true)
+  const [charge, setCharge]               = useState(false)
   const [search, setSearch]               = useState('')
-  const [filtre, setFiltre]               = useState('all')
-  const [filtreType, setFiltreType]       = useState(null)
+  const [filtre, setFiltre]               = usePersistentState('produits:filtre', 'all')
+  const [filtreType, setFiltreType]       = usePersistentState('produits:type', null)
 
   const [modalOpen, setModalOpen]         = useState(false)
   const [editingProduit, setEditing]      = useState(null)
@@ -73,7 +88,7 @@ export default function Produits() {
 
   const [drawer, setDrawer]               = useState(false)
   const [mouvements, setMouvements]       = useState([])
-  const [drawerProduit, setDrawerProduit] = useState(null)
+  const [drawerId, setDrawerId]           = useState(null)
 
   const [etatModal, setEtatModal]         = useState(false)
   const [etatLoading, setEtatLoading]     = useState(null)
@@ -82,17 +97,23 @@ export default function Produits() {
 
   const [form] = Form.useForm()
 
-  const fetchProduits = async () => {
+  const fetchProduits = () => {
     setLoading(true)
-    try {
-      const res = await api.get('/produits')
-      setProduits(res.data)
-    } finally {
-      setLoading(false)
-    }
+    return api.get('/produits')
+      .then(res => setProduits(res.data))
+      .finally(() => { setLoading(false); setCharge(true) })
   }
 
-  useEffect(() => { fetchProduits() }, [])
+  useEffect(() => {
+    let actif = true
+    api.get('/produits')
+      .then(res => { if (actif) setProduits(res.data) })
+      .finally(() => { if (actif) { setLoading(false); setCharge(true) } })
+    return () => { actif = false }
+  }, [])
+
+  // Le produit du tiroir est relu dans la liste (stock à jour après une entrée / sortie)
+  const drawerProduit = useMemo(() => produits.find(p => p.id === drawerId) || null, [produits, drawerId])
 
   const kpis = useMemo(() => {
     const actifs = produits.filter(p => !p.alerte_ignoree)
@@ -101,21 +122,25 @@ export default function Produits() {
       rupture:     actifs.filter(p => p.stock === 0).length,
       faible:      actifs.filter(p => p.stock > 0 && p.stock <= SEUIL).length,
       ignoree:     produits.filter(p => p.alerte_ignoree).length,
+      hulio:       produits.filter(p => p.suivi_hulio).length,
       valeurStock: produits.reduce((s, p) => s + p.stock * Number(p.prix), 0),
     }
   }, [produits])
 
-  useEffect(() => {
+  const filtreActif = FILTRES.includes(filtre) ? filtre : 'all'
+
+  const filtered = useMemo(() => {
     const q = search.toLowerCase()
     let base = produits.filter(p =>
       p.nom.toLowerCase().includes(q) || p.reference.toLowerCase().includes(q)
     )
-    if (filtre === 'rupture') base = base.filter(p => p.stock === 0 && !p.alerte_ignoree)
-    if (filtre === 'faible')  base = base.filter(p => p.stock > 0 && p.stock <= SEUIL && !p.alerte_ignoree)
-    if (filtre === 'ignore')  base = base.filter(p => p.alerte_ignoree)
-    if (filtreType)           base = base.filter(p => p.type_produit === filtreType)
-    setFiltered(base)
-  }, [search, produits, filtre, filtreType])
+    if (filtreActif === 'rupture') base = base.filter(p => p.stock === 0 && !p.alerte_ignoree)
+    if (filtreActif === 'faible')  base = base.filter(p => p.stock > 0 && p.stock <= SEUIL && !p.alerte_ignoree)
+    if (filtreActif === 'ignore')  base = base.filter(p => p.alerte_ignoree)
+    if (filtreActif === 'hulio')   base = base.filter(p => p.suivi_hulio)
+    if (filtreType)                base = base.filter(p => p.type_produit === filtreType)
+    return base
+  }, [search, produits, filtreActif, filtreType])
 
   const openAdd = () => {
     setEditing(null)
@@ -129,15 +154,19 @@ export default function Produits() {
     setModalOpen(true)
   }
 
+  const commander = (produit) => {
+    navigate(`/demandes-achat?nouveau=1&produit=${produit.id}&quantite=${quantiteProposee(produit)}`)
+  }
+
   const handleSave = async (values) => {
     setFormLoading(true)
     try {
       if (editingProduit) {
         await api.put(`/produits/${editingProduit.id}`, values)
-        message.success('Produit modifié')
+        message.success(`Produit « ${values.nom} » modifié`)
       } else {
         await api.post('/produits', values)
-        message.success('Produit ajouté')
+        message.success(`Produit « ${values.nom} » ajouté au catalogue`)
       }
       setModalOpen(false)
       fetchProduits()
@@ -148,10 +177,11 @@ export default function Produits() {
     }
   }
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (produit) => {
     try {
-      await api.delete(`/produits/${id}`)
-      message.success('Produit supprimé')
+      await api.delete(`/produits/${produit.id}`)
+      message.success(`Produit « ${produit.nom} » supprimé`)
+      if (drawerId === produit.id) setDrawer(false)
       fetchProduits()
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
@@ -161,10 +191,21 @@ export default function Produits() {
   const toggleIgnore = async (produit) => {
     try {
       await api.put(`/produits/${produit.id}`, { alerte_ignoree: !produit.alerte_ignoree })
-      message.success(produit.alerte_ignoree ? 'Alerte réactivée' : 'Alerte de rupture ignorée')
+      message.success(produit.alerte_ignoree
+        ? `Alerte de stock réactivée pour « ${produit.nom} »`
+        : `Alerte de stock ignorée pour « ${produit.nom} »`)
       fetchProduits()
     } catch {
       message.error('Erreur')
+    }
+  }
+
+  const chargerMouvements = async (id) => {
+    try {
+      const res = await api.get(`/stock/mouvements/${id}`)
+      setMouvements(res.data)
+    } catch {
+      setMouvements([])
     }
   }
 
@@ -187,9 +228,10 @@ export default function Produits() {
         produit_id: sortieProduit.id, quantite: values.quantite,
         motif: values.motif || null, notes: values.notes || null,
       })
-      message.success(`−${values.quantite} unités retirées`)
+      message.success(`${fmtStock(values.quantite)} ${sortieProduit.unite || 'unité'} retiré(s) du stock de « ${sortieProduit.nom} »`)
       setSortieModal(false)
       fetchProduits()
+      if (drawer && drawerId === sortieProduit.id) chargerMouvements(sortieProduit.id)
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     } finally {
@@ -204,9 +246,10 @@ export default function Produits() {
         produit_id: stockProduit.id, quantite: values.quantite,
         motif: values.motif || null, notes: values.notes || null,
       })
-      message.success(`+${values.quantite} unités ajoutées`)
+      message.success(`${fmtStock(values.quantite)} ${stockProduit.unite || 'unité'} ajouté(s) au stock de « ${stockProduit.nom} »`)
       setStockModal(false)
       fetchProduits()
+      if (drawer && drawerId === stockProduit.id) chargerMouvements(stockProduit.id)
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     } finally {
@@ -214,16 +257,31 @@ export default function Produits() {
     }
   }
 
-  const openDrawer = async (produit) => {
-    setDrawerProduit(produit)
+  const openDrawer = (produit) => {
+    setDrawerId(produit.id)
+    setMouvements([])
     setDrawer(true)
-    try {
-      const res = await api.get(`/stock/mouvements/${produit.id}`)
-      setMouvements(res.data)
-    } catch {
-      setMouvements([])
-    }
+    chargerMouvements(produit.id)
   }
+
+  // ── Paramètres d'URL : ?ouvrir=<id>, ?nouveau=1, ?filtre=rupture|faible|hulio ──
+  useActionUrl({
+    pret: charge,
+    onParams: (params) => {
+      if (params.filtre && FILTRES.includes(params.filtre)) {
+        // Filtre demandé explicitement : on retire les autres filtres pour tout montrer
+        setFiltre(params.filtre)
+        setFiltreType(null)
+        setSearch('')
+      }
+    },
+    onOuvrir: (id) => {
+      const p = produits.find(x => x.id === id)
+      if (p) openDrawer(p)
+      else message.warning('Produit introuvable')
+    },
+    onNouveau: () => openAdd(),
+  })
 
   // ── État du stock (PDF / CSV) ──────────────────────────────────────
   const openEtatModal = () => {
@@ -260,6 +318,40 @@ export default function Produits() {
     }
   }
 
+  // Actions d'un produit (tableau et tiroir) : au plus 2 visibles, le reste dans « Plus »
+  const actionsProduit = (record) => {
+    const alerte = enAlerte(record)
+    const entree = { key: 'entree', label: 'Entrée', icon: <PlusCircleOutlined />, onClick: () => openStockModal(record), primary: !alerte }
+    const sortie = {
+      key: 'sortie', label: 'Sortie', icon: <MinusCircleOutlined />, onClick: () => openSortieModal(record),
+      disabled: Number(record.stock) <= 0,
+    }
+    const cmd = { key: 'commander', label: 'Commander', icon: <ShoppingCartOutlined />, onClick: () => commander(record), primary: true }
+    return {
+      principales: alerte ? [cmd, entree] : [entree, sortie],
+      autres: [
+        alerte && sortie,
+        { key: 'historique', label: 'Historique des mouvements', icon: <HistoryOutlined />, onClick: () => openDrawer(record) },
+        { key: 'modifier', label: 'Modifier le produit', icon: <EditOutlined />, onClick: () => openEdit(record) },
+        {
+          key: 'alerte',
+          label: record.alerte_ignoree ? 'Réactiver l\'alerte de stock' : 'Ignorer l\'alerte de stock',
+          icon: record.alerte_ignoree ? <BellOutlined /> : <EyeInvisibleOutlined />,
+          onClick: () => toggleIgnore(record),
+        },
+        {
+          key: 'supprimer', label: 'Supprimer le produit', icon: <DeleteOutlined />, danger: true,
+          onClick: () => handleDelete(record),
+          confirm: {
+            titre: `Supprimer « ${record.nom} » ?`,
+            texte: 'Le produit sera retiré du catalogue. Cette action ne peut pas être annulée.',
+            okText: 'Oui, supprimer',
+          },
+        },
+      ],
+    }
+  }
+
   const columns = [
     {
       title: 'Référence',
@@ -272,6 +364,12 @@ export default function Produits() {
       title: 'Nom',
       dataIndex: 'nom',
       key: 'nom',
+      render: (v, r) => (
+        <span>
+          {v}
+          {r.suivi_hulio && <Tag color="cyan" style={{ marginLeft: 8 }}>Hulio</Tag>}
+        </span>
+      ),
     },
     {
       title: 'Type',
@@ -279,14 +377,14 @@ export default function Produits() {
       key: 'type_produit',
       width: 200,
       render: (v) => v
-        ? <Tag color={TYPE_COLOR[v] || 'default'} style={{ fontSize: 11 }}>{v}</Tag>
-        : <Text type="secondary" style={{ fontSize: 11 }}>—</Text>,
+        ? <Tag color={TYPE_COLOR[v] || 'default'}>{v}</Tag>
+        : <Text type="secondary">—</Text>,
     },
     {
       title: 'Prix vente / achat',
       dataIndex: 'prix',
       key: 'prix',
-      width: 150,
+      width: 160,
       sorter: (a, b) => Number(a.prix) - Number(b.prix),
       render: (v, r) => (
         <div style={{ lineHeight: 1.3 }}>
@@ -294,8 +392,8 @@ export default function Produits() {
           <br />
           <Tooltip title="Prix d'achat HT">
             {r.prix_achat !== null && r.prix_achat !== undefined
-              ? <Text type="secondary" style={{ fontSize: 12 }}>Achat : {Number(r.prix_achat).toFixed(2)} MAD</Text>
-              : <Text type="secondary" style={{ fontSize: 11, fontStyle: 'italic' }}>Achat : —</Text>}
+              ? <Text type="secondary" style={{ fontSize: 13 }}>Achat : {Number(r.prix_achat).toFixed(2)} MAD</Text>
+              : <Text type="secondary" style={{ fontSize: 13, fontStyle: 'italic' }}>Achat : —</Text>}
           </Tooltip>
         </div>
       ),
@@ -311,52 +409,29 @@ export default function Produits() {
     {
       title: 'Actions',
       key: 'actions',
-      width: 190,
-      render: (_, record) => (
-        <Space size={4}>
-          <Tooltip title="Entrée de stock">
-            <Button icon={<PlusCircleOutlined />} size="small" type="primary" ghost
-              onClick={() => openStockModal(record)} />
-          </Tooltip>
-          <Tooltip title="Sortie de stock">
-            <Button icon={<MinusCircleOutlined />} size="small" danger ghost
-              onClick={() => openSortieModal(record)} />
-          </Tooltip>
-          <Tooltip title="Historique mouvements">
-            <Button icon={<HistoryOutlined />} size="small"
-              onClick={() => openDrawer(record)} />
-          </Tooltip>
-          <Tooltip title="Modifier">
-            <Button icon={<EditOutlined />} size="small"
-              onClick={() => openEdit(record)} />
-          </Tooltip>
-          <Tooltip title={record.alerte_ignoree ? 'Réactiver l\'alerte rupture' : 'Ignorer l\'alerte rupture'}>
-            <Button
-              icon={record.alerte_ignoree ? <BellOutlined /> : <EyeInvisibleOutlined />}
-              size="small"
-              onClick={() => toggleIgnore(record)}
-              style={record.alerte_ignoree
-                ? { color: '#10b981', borderColor: '#10b981' }
-                : { color: '#94a3b8', borderColor: '#e2e8f0' }}
-            />
-          </Tooltip>
-          <Tooltip title="Supprimer">
-            <Popconfirm title="Supprimer ce produit ?"
-              onConfirm={() => handleDelete(record.id)}
-              okText="Oui" cancelText="Non">
-              <Button icon={<DeleteOutlined />} size="small" danger />
-            </Popconfirm>
-          </Tooltip>
-        </Space>
-      ),
+      width: 290,
+      render: (_, record) => <RowActions {...actionsProduit(record)} />,
     },
   ]
 
+  const optionsFiltre = [
+    { label: `Tous (${produits.length})`,       value: 'all' },
+    { label: `Rupture (${kpis.rupture})`,       value: 'rupture' },
+    { label: `Stock faible (${kpis.faible})`,   value: 'faible' },
+    { label: `Ignorés (${kpis.ignoree})`,       value: 'ignore' },
+    (kpis.hulio > 0 || filtreActif === 'hulio') && { label: `Hulio (${kpis.hulio})`, value: 'hulio' },
+  ].filter(Boolean)
+
+  const carteFiltre = (valeur) => ({
+    cursor: 'pointer',
+    outline: filtreActif === valeur ? '2px solid #1e293b' : 'none',
+  })
+
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <Title level={4} style={{ margin: 0, color: '#1e293b' }}>Produits & Stock</Title>
-        <Space>
+      <PageEnTete
+        titre="Produits & Stock"
+        actions={<>
           <Button icon={<BarChartOutlined />} onClick={openEtatModal}>
             État du stock
           </Button>
@@ -364,37 +439,40 @@ export default function Produits() {
             style={{ background: '#1e293b', borderColor: '#1e293b' }}>
             Ajouter un produit
           </Button>
-        </Space>
-      </div>
+        </>}
+      />
 
-      {/* KPIs */}
+      {/* KPIs (cliquables : appliquent le filtre correspondant) */}
       <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
         <Col xs={12} sm={6}>
-          <Card size="small" style={{ borderRadius: 10, borderTop: '3px solid #3b82f6' }}>
+          <Card size="small" hoverable onClick={() => setFiltre('all')}
+            style={{ borderRadius: 10, borderTop: '3px solid #3b82f6', ...carteFiltre('all') }}>
             <Statistic
-              title={<span style={{ fontSize: 12 }}>Total produits</span>}
+              title={<span style={{ fontSize: 14 }}>Total produits</span>}
               value={kpis.total}
-              valueStyle={{ fontSize: 24, fontWeight: 700, color: '#3b82f6' }}
+              styles={{ content: { fontSize: 24, fontWeight: 700, color: '#3b82f6' } }}
               prefix={<AppstoreOutlined />}
             />
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card size="small" style={{ borderRadius: 10, borderTop: `3px solid ${kpis.rupture > 0 ? '#ef4444' : '#e2e8f0'}` }}>
+          <Card size="small" hoverable onClick={() => setFiltre('rupture')}
+            style={{ borderRadius: 10, borderTop: `3px solid ${kpis.rupture > 0 ? '#ef4444' : '#e2e8f0'}`, ...carteFiltre('rupture') }}>
             <Statistic
-              title={<span style={{ fontSize: 12 }}>En rupture</span>}
+              title={<span style={{ fontSize: 14 }}>En rupture</span>}
               value={kpis.rupture}
-              valueStyle={{ fontSize: 24, fontWeight: 700, color: kpis.rupture > 0 ? '#ef4444' : '#94a3b8' }}
+              styles={{ content: { fontSize: 24, fontWeight: 700, color: kpis.rupture > 0 ? '#ef4444' : '#94a3b8' } }}
               prefix={<ExclamationCircleOutlined />}
             />
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card size="small" style={{ borderRadius: 10, borderTop: `3px solid ${kpis.faible > 0 ? '#f59e0b' : '#e2e8f0'}` }}>
+          <Card size="small" hoverable onClick={() => setFiltre('faible')}
+            style={{ borderRadius: 10, borderTop: `3px solid ${kpis.faible > 0 ? '#f59e0b' : '#e2e8f0'}`, ...carteFiltre('faible') }}>
             <Statistic
-              title={<span style={{ fontSize: 12 }}>Stock faible (≤ {SEUIL})</span>}
+              title={<span style={{ fontSize: 14 }}>Stock faible (≤ {SEUIL})</span>}
               value={kpis.faible}
-              valueStyle={{ fontSize: 24, fontWeight: 700, color: kpis.faible > 0 ? '#f59e0b' : '#94a3b8' }}
+              styles={{ content: { fontSize: 24, fontWeight: 700, color: kpis.faible > 0 ? '#f59e0b' : '#94a3b8' } }}
               prefix={<WarningOutlined />}
             />
           </Card>
@@ -402,10 +480,10 @@ export default function Produits() {
         <Col xs={12} sm={6}>
           <Card size="small" style={{ borderRadius: 10, borderTop: '3px solid #8b5cf6' }}>
             <Statistic
-              title={<span style={{ fontSize: 12 }}>Valeur stock</span>}
+              title={<span style={{ fontSize: 14 }}>Valeur stock</span>}
               value={kpis.valeurStock.toFixed(0)}
               suffix="MAD"
-              valueStyle={{ fontSize: 20, fontWeight: 700, color: '#8b5cf6' }}
+              styles={{ content: { fontSize: 20, fontWeight: 700, color: '#8b5cf6' } }}
               prefix={<RiseOutlined />}
             />
           </Card>
@@ -420,14 +498,14 @@ export default function Produits() {
             placeholder="Rechercher par nom ou référence..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ maxWidth: 280 }}
+            style={{ maxWidth: 300 }}
             allowClear
           />
           <Select
             placeholder="Filtrer par type"
             allowClear
             value={filtreType}
-            onChange={setFiltreType}
+            onChange={(v) => setFiltreType(v ?? null)}
             style={{ minWidth: 230 }}
             options={TYPES_PRODUIT.map(t => ({
               value: t,
@@ -435,14 +513,9 @@ export default function Produits() {
             }))}
           />
           <Segmented
-            value={filtre}
+            value={filtreActif}
             onChange={setFiltre}
-            options={[
-              { label: `Tous (${produits.length})`,       value: 'all' },
-              { label: `Rupture (${kpis.rupture})`,       value: 'rupture' },
-              { label: `Stock faible (${kpis.faible})`,   value: 'faible' },
-              { label: `Ignorés (${kpis.ignoree})`,       value: 'ignore' },
-            ]}
+            options={optionsFiltre}
           />
         </div>
 
@@ -454,16 +527,18 @@ export default function Produits() {
           pagination={{ pageSize: 15, showTotal: (t) => `${t} produit(s)` }}
           locale={{ emptyText: 'Aucun produit dans cette catégorie' }}
           rowClassName={(r) => r.stock === 0 && !r.alerte_ignoree ? 'row-rupture' : ''}
+          onRow={(record) => ({ onClick: () => openDrawer(record), style: { cursor: 'pointer' } })}
         />
       </div>
 
       {/* Modal Ajouter / Modifier */}
       <Modal
+        zIndex={1100}
         title={editingProduit ? 'Modifier le produit' : 'Nouveau produit'}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={() => form.submit()}
-        okText={editingProduit ? 'Modifier' : 'Ajouter'}
+        okText={editingProduit ? 'Enregistrer' : 'Ajouter le produit'}
         cancelText="Annuler"
         confirmLoading={formLoading}
       >
@@ -518,18 +593,19 @@ export default function Produits() {
 
       {/* Modal Entrée de stock */}
       <Modal
+        zIndex={1100}
         title={`Entrée de stock — ${stockProduit?.nom}`}
         open={stockModal}
         onCancel={() => setStockModal(false)}
         onOk={() => stockForm.submit()}
-        okText="Confirmer"
+        okText="Ajouter au stock"
         cancelText="Annuler"
         confirmLoading={formLoading}
       >
         <Form form={stockForm} layout="vertical" onFinish={handleEntreeStock} style={{ marginTop: 16 }}>
-          <Form.Item name="quantite" label={`Quantité à ajouter (${stockProduit?.unite || 'unité'})`}
+          <Form.Item name="quantite" label={`Quantité à ajouter (${stockProduit?.unite || 'unité'}) — stock actuel : ${fmtStock(stockProduit?.stock ?? 0)}`}
             rules={[{ required: true, message: 'Quantité requise' }]}>
-            <InputNumber min={0.001} step={0.001} style={{ width: '100%' }} />
+            <InputNumber min={0.001} step={0.001} style={{ width: '100%' }} autoFocus />
           </Form.Item>
           <Form.Item name="motif" label="Motif (optionnel)">
             <Select allowClear placeholder="Aucun" options={MOTIFS_STOCK} />
@@ -542,11 +618,12 @@ export default function Produits() {
 
       {/* Modal Sortie de stock */}
       <Modal
+        zIndex={1100}
         title={`Sortie de stock — ${sortieProduit?.nom}`}
         open={sortieModal}
         onCancel={() => setSortieModal(false)}
         onOk={() => sortieForm.submit()}
-        okText="Confirmer"
+        okText="Retirer du stock"
         okButtonProps={{ danger: true }}
         cancelText="Annuler"
         confirmLoading={formLoading}
@@ -554,7 +631,7 @@ export default function Produits() {
         <Form form={sortieForm} layout="vertical" onFinish={handleSortieStock} style={{ marginTop: 16 }}>
           <Form.Item name="quantite" label={`Quantité à retirer (${sortieProduit?.unite || 'unité'}) — stock actuel : ${fmtStock(sortieProduit?.stock ?? 0)}`}
             rules={[{ required: true, message: 'Quantité requise' }]}>
-            <InputNumber min={0.001} step={0.001} max={sortieProduit?.stock} style={{ width: '100%' }} />
+            <InputNumber min={0.001} step={0.001} max={sortieProduit?.stock} style={{ width: '100%' }} autoFocus />
           </Form.Item>
           <Form.Item name="motif" label="Motif" rules={[{ required: true, message: 'Motif requis' }]}>
             <Select placeholder="Choisir un motif" options={MOTIFS_STOCK} />
@@ -567,6 +644,7 @@ export default function Produits() {
 
       {/* Modal État du stock */}
       <Modal
+        zIndex={1100}
         title="État du stock"
         open={etatModal}
         onCancel={() => setEtatModal(false)}
@@ -611,13 +689,54 @@ export default function Produits() {
         </Form>
       </Modal>
 
-      {/* Drawer historique */}
+      {/* Tiroir : détail du produit + historique des mouvements */}
       <Drawer
-        title={`Historique — ${drawerProduit?.nom}`}
+        title={drawerProduit ? drawerProduit.nom : 'Produit'}
         open={drawer}
         onClose={() => setDrawer(false)}
-        width={380}
+        size={460}
       >
+        {drawerProduit && (
+          <>
+            <Descriptions column={1} size="small" bordered style={{ marginBottom: 16 }}>
+              <Descriptions.Item label="Référence"><Text code>{drawerProduit.reference}</Text></Descriptions.Item>
+              <Descriptions.Item label="Stock">
+                {stockTag(drawerProduit.stock, drawerProduit.unite || 'unité', drawerProduit.alerte_ignoree)}
+              </Descriptions.Item>
+              <Descriptions.Item label="Prix de vente">{Number(drawerProduit.prix).toFixed(2)} MAD</Descriptions.Item>
+              <Descriptions.Item label="Prix d'achat HT">
+                {drawerProduit.prix_achat !== null && drawerProduit.prix_achat !== undefined
+                  ? `${Number(drawerProduit.prix_achat).toFixed(2)} MAD` : '—'}
+              </Descriptions.Item>
+              {drawerProduit.type_produit && (
+                <Descriptions.Item label="Type">
+                  <Tag color={TYPE_COLOR[drawerProduit.type_produit] || 'default'}>{drawerProduit.type_produit}</Tag>
+                </Descriptions.Item>
+              )}
+            </Descriptions>
+
+            <Space wrap style={{ marginBottom: 20 }}>
+              {enAlerte(drawerProduit) && (
+                <Button type="primary" icon={<ShoppingCartOutlined />} onClick={() => commander(drawerProduit)}>
+                  Commander
+                </Button>
+              )}
+              <Button type={enAlerte(drawerProduit) ? 'default' : 'primary'} icon={<PlusCircleOutlined />}
+                onClick={() => openStockModal(drawerProduit)}>
+                Entrée de stock
+              </Button>
+              <Button icon={<MinusCircleOutlined />} disabled={Number(drawerProduit.stock) <= 0}
+                onClick={() => openSortieModal(drawerProduit)}>
+                Sortie de stock
+              </Button>
+              <Button icon={<EditOutlined />} onClick={() => openEdit(drawerProduit)}>
+                Modifier
+              </Button>
+            </Space>
+          </>
+        )}
+
+        <Text strong style={{ display: 'block', marginBottom: 12 }}>Historique des mouvements</Text>
         {mouvements.length === 0 ? (
           <Text type="secondary">Aucun mouvement enregistré.</Text>
         ) : (
@@ -629,20 +748,20 @@ export default function Produits() {
                 : m.notes || (m.inventaire_id ? 'Inventaire' : isEntree ? 'Entrée manuelle' : 'Sortie manuelle')
               return {
                 color: isEntree ? 'green' : 'red',
-                children: (
+                content: (
                   <div>
                     <Text strong style={{ color: isEntree ? '#10b981' : '#ef4444' }}>
                       {isEntree ? '+' : '−'}{fmtStock(m.quantite)} {drawerProduit?.unite || 'unité'}
                     </Text>
                     {m.motif && (
-                      <Tag color={m.motif === 'inventaire' ? 'blue' : 'orange'} style={{ marginLeft: 8, fontSize: 11 }}>
+                      <Tag color={m.motif === 'inventaire' ? 'blue' : 'orange'} style={{ marginLeft: 8 }}>
                         {motifLabel(m.motif)}
                       </Tag>
                     )}
                     <br />
-                    <Text style={{ fontSize: 12, color: '#64748b' }}>{source}</Text>
+                    <Text style={{ fontSize: 14, color: '#475569' }}>{source}</Text>
                     <br />
-                    <Text type="secondary" style={{ fontSize: 11 }}>
+                    <Text type="secondary" style={{ fontSize: 13 }}>
                       {fmtDateHeure(m.date) /* date UTC naïve du backend → heure locale */}
                     </Text>
                   </div>

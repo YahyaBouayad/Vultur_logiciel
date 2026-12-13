@@ -1,12 +1,12 @@
 import {
   Table, Button, Input, Space, Typography, Modal, Form,
   Select, InputNumber, Popconfirm, message, Drawer,
-  Divider, Badge, Empty, DatePicker, Tabs, Tag, Tooltip,
+  Divider, Empty, DatePicker, Tabs, Tag, Tooltip,
 } from 'antd'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
   CheckCircleOutlined, SendOutlined, StopOutlined,
-  FilePdfOutlined, MinusCircleOutlined,
+  FilePdfOutlined, MinusCircleOutlined, ArrowRightOutlined,
 } from '@ant-design/icons'
 import { useEffect, useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -15,8 +15,12 @@ import { pdf } from '@react-pdf/renderer'
 import api from '../api/axios'
 import { useSettings } from '../context/SettingsContext'
 import DemandeAchatPDF from '../components/pdf/DemandeAchatPDF'
+import RowActions from '../components/RowActions'
+import PageEnTete from '../components/PageEnTete'
+import useActionUrl, { versEntier } from '../hooks/useActionUrl'
+import usePersistentState from '../hooks/usePersistentState'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 const STATUT_COLOR = {
   brouillon: 'default',
@@ -44,6 +48,37 @@ const fmtQte = (n, unite = '') => {
   const s = v % 1 === 0 ? String(v) : v.toFixed(3).replace(/\.?0+$/, '')
   return unite ? `${s} ${unite}` : s
 }
+const numBC = (id) => String(id).padStart(4, '0')
+
+// Bouton d'action du tiroir : libellé visible + confirmation en français simple si demandée
+function BoutonAction({ item }) {
+  const bouton = (
+    <Button
+      size="large"
+      type={item.primary ? 'primary' : 'default'}
+      danger={item.danger}
+      icon={item.icon}
+      onClick={item.confirm ? undefined : item.onClick}
+      style={item.primary ? { minWidth: 200 } : undefined}
+    >
+      {item.label}
+    </Button>
+  )
+  if (!item.confirm) return bouton
+  return (
+    <Popconfirm
+      title={item.confirm.titre}
+      description={item.confirm.texte ? <div style={{ maxWidth: 300, fontSize: 15 }}>{item.confirm.texte}</div> : null}
+      okText={item.confirm.okText || 'Oui, confirmer'}
+      cancelText="Non, revenir"
+      okButtonProps={{ danger: !!item.danger, size: 'middle' }}
+      cancelButtonProps={{ size: 'middle' }}
+      onConfirm={item.onClick}
+    >
+      {bouton}
+    </Popconfirm>
+  )
+}
 
 export default function DemandesAchat() {
   const { settings } = useSettings()
@@ -51,10 +86,11 @@ export default function DemandesAchat() {
   const devise = settings.devise || 'MAD'
 
   const [demandes, setDemandes]   = useState([])
-  const [filtered, setFiltered]   = useState([])
-  const [loading, setLoading]     = useState(false)
+  const [loading, setLoading]     = useState(true)
+  const [charge, setCharge]       = useState(false) // premières données reçues (pour les liens ?ouvrir= / ?nouveau=)
   const [search, setSearch]       = useState('')
-  const [activeTab, setActiveTab] = useState('actives')
+  const [ongletMemo, setActiveTab] = usePersistentState('demandes-achat:onglet', 'actives')
+  const activeTab = ['actives', 'archivees'].includes(ongletMemo) ? ongletMemo : 'actives'
 
   const [fournisseurs, setFournisseurs] = useState([])
   const [produits, setProduits]         = useState([])
@@ -83,7 +119,6 @@ export default function DemandesAchat() {
   // referentiels=false : après une action sur une DA, seules les DA sont rechargées
   // (fournisseurs et produits ne sont pas modifiés depuis cette page)
   const fetchAll = async ({ referentiels = true } = {}) => {
-    setLoading(true)
     try {
       const [da, f, p] = await Promise.all([
         api.get('/demandes-achat'),
@@ -98,6 +133,9 @@ export default function DemandesAchat() {
         if (!prev) return prev
         return da.data.find(d => d.id === prev.id) || prev
       })
+      setCharge(true)
+    } catch {
+      message.error('Impossible de charger les demandes d\'achat')
     } finally {
       setLoading(false)
     }
@@ -105,15 +143,12 @@ export default function DemandesAchat() {
 
   useEffect(() => { fetchAll() }, [])
 
-  useEffect(() => {
+  const filtered = useMemo(() => {
     const q = search.toLowerCase()
-    const base = demandes.filter(d => {
-      return (
-        d.numero.toLowerCase().includes(q) ||
-        (d.fournisseur_nom || '').toLowerCase().includes(q)
-      )
-    })
-    setFiltered(base)
+    return demandes.filter(d => (
+      d.numero.toLowerCase().includes(q) ||
+      (d.fournisseur_nom || '').toLowerCase().includes(q)
+    ))
   }, [search, demandes])
 
   const actives = useMemo(
@@ -126,17 +161,25 @@ export default function DemandesAchat() {
   )
 
   /* ── Actions API ── */
-  const openCreate = () => {
+  // prefill (lien ?nouveau=1&produit=&quantite=&fournisseur=) : { produit_id, quantite, fournisseur_id }
+  const openCreate = (prefill = null) => {
     setModalMode('create')
     setEditingId(null)
-    setLignes([{ produit_id: null, quantite_demandee: 1, prix_unitaire: 0 }])
+    const produit = prefill?.produit_id ? produits.find(p => p.id === prefill.produit_id) : null
+    setLignes([{
+      produit_id: produit ? produit.id : null,
+      quantite_demandee: prefill?.quantite || 1,
+      prix_unitaire: produit ? (Number(produit.prix) || 0) : 0,
+    }])
     setTvaActive(false)
     form.resetFields()
-    form.setFieldsValue({ date: dayjs() })
+    const fournisseurOk = prefill?.fournisseur_id && fournisseurs.some(f => f.id === prefill.fournisseur_id)
+    form.setFieldsValue({ date: dayjs(), ...(fournisseurOk ? { fournisseur_id: prefill.fournisseur_id } : {}) })
     setModalOpen(true)
   }
 
   const openEdit = (da) => {
+    setDrawer(false) // une seule fenêtre à la fois
     setModalMode('edit')
     setEditingId(da.id)
     const ls = da.lignes.map(l => ({
@@ -154,6 +197,34 @@ export default function DemandesAchat() {
     setModalOpen(true)
   }
 
+  const openDetail = (da) => {
+    setSelected(da)
+    setDrawer(true)
+  }
+
+  /* ── Liens : ?ouvrir=<id>, ?nouveau=1&produit=<id>&quantite=<n>&fournisseur=<id> ── */
+  useActionUrl({
+    pret: charge,
+    onOuvrir: (id) => {
+      const da = demandes.find(d => d.id === id)
+      if (da) {
+        if (da.statut === 'validée' || da.statut === 'annulée') setActiveTab('archivees')
+        else setActiveTab('actives')
+        openDetail(da)
+      } else {
+        message.warning('Cette demande d\'achat est introuvable (elle a peut-être été supprimée ou archivée)')
+      }
+    },
+    onNouveau: (params) => {
+      const q = Number(String(params.quantite ?? '').replace(',', '.'))
+      openCreate({
+        produit_id: versEntier(params.produit),
+        quantite: Number.isFinite(q) && q > 0 ? q : null,
+        fournisseur_id: versEntier(params.fournisseur),
+      })
+    },
+  })
+
   const handleSubmit = async (values) => {
     if (lignes.some(l => !l.produit_id)) {
       message.error('Sélectionnez un produit pour chaque ligne')
@@ -167,14 +238,15 @@ export default function DemandesAchat() {
         prix_unitaire: l.prix_unitaire,  // TVA = affichage seul sur les DA
       }))
       if (modalMode === 'create') {
-        await api.post('/demandes-achat', {
+        const res = await api.post('/demandes-achat', {
           fournisseur_id: values.fournisseur_id,
           date: values.date?.format('YYYY-MM-DD'),
           notes: values.notes || null,
           tva_estimee: tvaActive,
           lignes: lignesPayload,
         })
-        message.success('Demande créée')
+        message.success(`Demande ${res.data?.numero || ''} créée en brouillon. Pensez à l'envoyer au fournisseur.`)
+        setActiveTab('actives')
       } else {
         await api.put(`/demandes-achat/${editingId}`, {
           notes: values.notes || null,
@@ -195,7 +267,7 @@ export default function DemandesAchat() {
   const handleEnvoyer = async (da) => {
     try {
       await api.post(`/demandes-achat/${da.id}/envoyer`)
-      message.success('Demande marquée envoyée')
+      message.success(`Demande ${da.numero} marquée comme envoyée au fournisseur`)
       fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
@@ -205,17 +277,18 @@ export default function DemandesAchat() {
   const handleAnnuler = async (da) => {
     try {
       await api.post(`/demandes-achat/${da.id}/annuler`)
-      message.success('Demande annulée')
+      message.success(`Demande ${da.numero} annulée`)
       fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
   }
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (da) => {
     try {
-      await api.delete(`/demandes-achat/${id}`)
-      message.success('Demande supprimée')
+      await api.delete(`/demandes-achat/${da.id}`)
+      message.success(`Demande ${da.numero} supprimée`)
+      if (selected?.id === da.id) setDrawer(false)
       fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
@@ -224,6 +297,7 @@ export default function DemandesAchat() {
 
   /* ── Validation ── */
   const openValider = (da) => {
+    setDrawer(false) // une seule fenêtre à la fois
     setValiderDA(da)
     const ls = da.lignes.map(l => ({
       produit_id: l.produit_id,
@@ -245,7 +319,7 @@ export default function DemandesAchat() {
   const handleValider = async (values) => {
     setValiderLoading(true)
     try {
-      await api.post(`/demandes-achat/${validerDA.id}/valider`, {
+      const res = await api.post(`/demandes-achat/${validerDA.id}/valider`, {
         lignes: validerLignes.map(l => ({
           produit_id: l.produit_id,
           quantite_confirmee: l.quantite_confirmee,
@@ -257,7 +331,13 @@ export default function DemandesAchat() {
         notes_bc: values.notes_bc || null,
         tva_incluse: tvaValiderActive,
       })
-      message.success('Demande validée — Bon de commande créé')
+      const bcId = res.data?.bon_commande_id
+      message.success(
+        bcId
+          ? `Demande ${validerDA.numero} validée — bon de commande n° ${numBC(bcId)} créé (à retrouver dans « Bons de commande »)`
+          : `Demande ${validerDA.numero} validée — bon de commande créé`,
+        5,
+      )
       setValiderOpen(false)
       fetchAll({ referentiels: false })
     } catch (e) {
@@ -294,16 +374,68 @@ export default function DemandesAchat() {
     URL.revokeObjectURL(url)
   }
 
+  /* ── Actions d'une demande (mêmes actions dans le tableau et dans le détail) ──
+     Action principale selon le statut : brouillon → « Envoyer », envoyée → « Valider → BC »,
+     validée → « Voir le bon de commande ». */
+  const actionsDA = (da) => {
+    const ouverte   = da.statut === 'brouillon' || da.statut === 'envoyée'
+    const envoyer = da.statut === 'brouillon' && {
+      key: 'envoyer', label: 'Envoyer', icon: <SendOutlined />,
+      onClick: () => handleEnvoyer(da),
+    }
+    const valider = ouverte && {
+      key: 'valider', label: 'Valider → BC', icon: <CheckCircleOutlined />,
+      onClick: () => openValider(da),
+    }
+    const voirBC = da.statut === 'validée' && da.bon_commande_id && {
+      key: 'voir-bc', label: `Voir le BC n° ${numBC(da.bon_commande_id)}`, icon: <ArrowRightOutlined />,
+      onClick: () => { setDrawer(false); navigate(`/achats?ouvrir=${da.bon_commande_id}`) },
+    }
+    const modifier = ouverte && {
+      key: 'modifier', label: 'Modifier', icon: <EditOutlined />,
+      onClick: () => openEdit(da),
+    }
+    const pdfItem = {
+      key: 'pdf', label: 'Télécharger le PDF', icon: <FilePdfOutlined />,
+      onClick: () => handlePDF(da),
+    }
+    const annuler = ouverte && {
+      key: 'annuler', label: 'Annuler la demande', icon: <StopOutlined />, danger: true,
+      onClick: () => handleAnnuler(da),
+      confirm: {
+        titre: `Annuler la demande ${da.numero} ?`,
+        texte: 'Elle restera visible dans « Validées & annulées » mais ne pourra plus être envoyée ni transformée en bon de commande.',
+        okText: 'Oui, annuler la demande',
+      },
+    }
+    const supprimer = da.statut !== 'validée' && {
+      key: 'supprimer', label: 'Supprimer', icon: <DeleteOutlined />, danger: true,
+      onClick: () => handleDelete(da),
+      confirm: {
+        titre: `Supprimer la demande ${da.numero} ?`,
+        texte: 'Elle sera effacée définitivement. Cette action ne peut pas être annulée.',
+        okText: 'Oui, supprimer',
+      },
+    }
+
+    let principale = null
+    if (da.statut === 'brouillon') principale = envoyer
+    else if (da.statut === 'envoyée') principale = valider
+    else if (da.statut === 'validée') principale = voirBC
+    if (principale) principale = { ...principale, primary: true }
+
+    const autres = [envoyer, valider, voirBC, modifier, pdfItem, annuler, supprimer]
+      .filter(Boolean)
+      .filter(i => i.key !== principale?.key)
+    return { principale, autres }
+  }
+
   /* ── Colonnes ── */
   const columns = [
     {
       title: 'N°',
       dataIndex: 'numero',
-      render: (v, r) => (
-        <Button type="link" style={{ padding: 0, fontWeight: 600 }} onClick={() => { setSelected(r); setDrawer(true) }}>
-          {v}
-        </Button>
-      ),
+      render: v => <Text strong style={{ color: '#1d4ed8' }}>{v}</Text>,
     },
     {
       title: 'Fournisseur',
@@ -318,7 +450,7 @@ export default function DemandesAchat() {
     {
       title: 'Statut',
       dataIndex: 'statut',
-      render: v => <Tag color={STATUT_COLOR[v]}>{STATUT_LABEL[v] || v}</Tag>,
+      render: v => <Tag color={STATUT_COLOR[v]} style={{ fontSize: 14 }}>{STATUT_LABEL[v] || v}</Tag>,
     },
     {
       title: 'Articles',
@@ -326,81 +458,45 @@ export default function DemandesAchat() {
     },
     {
       title: 'Total estimé',
-      render: (_, r) => <Text strong style={{ color: '#1e293b' }}>{fmt(totalDA(r), settings.devise || 'MAD')}</Text>,
+      render: (_, r) => <Text strong style={{ color: '#1e293b' }}>{fmt(totalDA(r), devise)}</Text>,
     },
     {
       title: 'Actions',
+      key: 'actions',
       render: (_, r) => {
-        const canEdit   = r.statut === 'brouillon' || r.statut === 'envoyée'
-        const canSend   = r.statut === 'brouillon'
-        const canValid  = r.statut === 'brouillon' || r.statut === 'envoyée'
-        const canCancel = r.statut === 'brouillon' || r.statut === 'envoyée'
-        const canDelete = r.statut !== 'validée'
-        return (
-          <Space>
-            <Tooltip title="Télécharger PDF">
-              <Button icon={<FilePdfOutlined />} size="small" onClick={() => handlePDF(r)} />
-            </Tooltip>
-            {canEdit && (
-              <Tooltip title="Modifier">
-                <Button icon={<EditOutlined />} size="small" onClick={() => openEdit(r)} />
-              </Tooltip>
-            )}
-            {canSend && (
-              <Tooltip title="Marquer envoyée">
-                <Button icon={<SendOutlined />} size="small" onClick={() => handleEnvoyer(r)} />
-              </Tooltip>
-            )}
-            {canValid && (
-              <Tooltip title="Valider → Bon de commande">
-                <Button icon={<CheckCircleOutlined />} size="small" type="primary"
-                  style={{ background: '#16a34a', borderColor: '#16a34a' }}
-                  onClick={() => openValider(r)} />
-              </Tooltip>
-            )}
-            {canCancel && (
-              <Popconfirm title="Annuler cette demande ?" onConfirm={() => handleAnnuler(r)} okText="Oui" cancelText="Non">
-                <Tooltip title="Annuler">
-                  <Button icon={<StopOutlined />} size="small" danger />
-                </Tooltip>
-              </Popconfirm>
-            )}
-            {canDelete && (
-              <Popconfirm title="Supprimer définitivement ?" onConfirm={() => handleDelete(r.id)} okText="Oui" cancelText="Non">
-                <Tooltip title="Supprimer">
-                  <Button icon={<DeleteOutlined />} size="small" danger />
-                </Tooltip>
-              </Popconfirm>
-            )}
-          </Space>
-        )
+        const { principale, autres } = actionsDA(r)
+        return <RowActions principales={[principale]} autres={autres} />
       },
     },
   ]
+
+  const tableProps = {
+    columns,
+    rowKey: 'id',
+    loading,
+    pagination: { pageSize: 20, showSizeChanger: false },
+    onRow: (r) => ({ onClick: () => openDetail(r), style: { cursor: 'pointer' } }),
+  }
 
   const tabItems = [
     {
       key: 'actives',
       label: (
         <span>
-          Demandes actives
+          Demandes en cours
           {actives.length > 0 && (
             <span style={{
               background: '#3b82f6', color: '#fff', borderRadius: 10,
-              fontSize: 11, fontWeight: 700, padding: '1px 7px', marginLeft: 6,
+              fontSize: 13, fontWeight: 700, padding: '1px 8px', marginLeft: 6,
             }}>{actives.length}</span>
           )}
         </span>
       ),
       children: (
         <Table
-          columns={columns}
+          {...tableProps}
           dataSource={actives}
-          rowKey="id"
-          loading={loading}
-          locale={{ emptyText: <Empty description="Aucune demande active" /> }}
-          pagination={{ pageSize: 20, showSizeChanger: false }}
-          size="small"
+          locale={{ emptyText: <Empty description="Aucune demande en cours" /> }}
         />
       ),
     },
@@ -409,13 +505,9 @@ export default function DemandesAchat() {
       label: 'Validées & annulées',
       children: (
         <Table
-          columns={columns}
+          {...tableProps}
           dataSource={archivees}
-          rowKey="id"
-          loading={loading}
           locale={{ emptyText: <Empty description="Aucune demande archivée" /> }}
-          pagination={{ pageSize: 20, showSizeChanger: false }}
-          size="small"
         />
       ),
     },
@@ -437,20 +529,21 @@ export default function DemandesAchat() {
   const totalLignes = lignes.reduce((s, l) => s + Number(l.quantite_demandee || 0) * Number(l.prix_unitaire || 0), 0)
   const totalValider = validerLignes.reduce((s, l) => s + Number(l.quantite_confirmee || 0) * Number(l.prix_unitaire || 0), 0)
 
+
   return (
     <div>
-      {/* ── Titre ── */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-        <div>
-          <Title level={4} style={{ margin: 0, color: '#1e293b' }}>Demandes d'achat</Title>
-          <Text type="secondary">Créez vos demandes, envoyez-les aux fournisseurs et validez-les en bons de commande</Text>
-        </div>
-        <Button type="primary" icon={<PlusOutlined />}
-          style={{ background: '#1e293b', borderColor: '#1e293b' }}
-          onClick={openCreate}>
-          Nouvelle demande
-        </Button>
-      </div>
+      {/* ── En-tête ── */}
+      <PageEnTete
+        titre="Demandes d'achat"
+        sousTitre="Créez vos demandes, envoyez-les aux fournisseurs et validez-les en bons de commande"
+        actions={
+          <Button type="primary" size="large" icon={<PlusOutlined />}
+            style={{ background: '#1e293b', borderColor: '#1e293b' }}
+            onClick={() => openCreate()}>
+            Nouvelle demande
+          </Button>
+        }
+      />
 
       {/* ── Barre de recherche ── */}
       <div style={{ marginBottom: 16 }}>
@@ -474,6 +567,7 @@ export default function DemandesAchat() {
 
       {/* ── Modal Création / Édition ── */}
       <Modal
+        zIndex={1100}
         title={modalMode === 'create' ? 'Nouvelle demande d\'achat' : 'Modifier la demande'}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
@@ -481,7 +575,7 @@ export default function DemandesAchat() {
         confirmLoading={formLoading}
         okText={modalMode === 'create' ? 'Créer' : 'Enregistrer'}
         width={760}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
           <div style={{ display: 'flex', gap: 16 }}>
@@ -528,7 +622,7 @@ export default function DemandesAchat() {
               onChange={v => updateLigne(i, 'prix_unitaire', v)}
               style={{ width: 120 }}
               placeholder="Prix U."
-              addonAfter={settings.devise || 'MAD'}
+              suffix={settings.devise || 'MAD'}
             />
             <Button
               type="text" danger icon={<MinusCircleOutlined />}
@@ -552,15 +646,15 @@ export default function DemandesAchat() {
               border: '1px solid #e2e8f0', borderBottom: 'none',
             }}>
               <div style={{ background: '#f8fafc', padding: '10px 14px', textAlign: 'center' }}>
-                <div style={{ color: '#94a3b8', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total HT</div>
+                <div style={{ color: '#94a3b8', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total HT</div>
                 <div style={{ fontWeight: 700, fontSize: 14, color: '#1e293b', marginTop: 3 }}>{fmt(totalLignes, devise)}</div>
               </div>
               <div style={{ background: '#fffbeb', padding: '10px 14px', textAlign: 'center', borderLeft: '1px solid #e2e8f0', borderRight: '1px solid #e2e8f0' }}>
-                <div style={{ color: '#b45309', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>TVA 20%</div>
+                <div style={{ color: '#b45309', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>TVA 20%</div>
                 <div style={{ fontWeight: 700, fontSize: 14, color: '#92400e', marginTop: 3 }}>{fmt(totalLignes * 0.2, devise)}</div>
               </div>
               <div style={{ background: '#f0fdf4', padding: '10px 14px', textAlign: 'center' }}>
-                <div style={{ color: '#166534', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total TTC</div>
+                <div style={{ color: '#166534', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total TTC</div>
                 <div style={{ fontWeight: 700, fontSize: 14, color: '#15803d', marginTop: 3 }}>{fmt(totalLignes * 1.2, devise)}</div>
               </div>
             </div>
@@ -590,6 +684,7 @@ export default function DemandesAchat() {
 
       {/* ── Modal Validation ── */}
       <Modal
+        zIndex={1100}
         title="Valider la demande → Bon de commande"
         open={validerOpen}
         onCancel={() => setValiderOpen(false)}
@@ -598,7 +693,7 @@ export default function DemandesAchat() {
         okText="Valider et créer le BC"
         okButtonProps={{ style: { background: '#16a34a', borderColor: '#16a34a' } }}
         width={720}
-        destroyOnClose
+        destroyOnHidden
       >
         <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
           Vérifiez et ajustez les quantités et prix avant de créer le bon de commande.
@@ -616,7 +711,7 @@ export default function DemandesAchat() {
         {validerLignes.map((l, i) => (
           <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
             <Text style={{ flex: 2 }}>{l.produit_nom}</Text>
-            <Text type="secondary" style={{ width: 100, textAlign: 'right', fontSize: 12 }}>
+            <Text type="secondary" style={{ width: 120, textAlign: 'right', fontSize: 13 }}>
               Demandé : {fmtQte(l.quantite_demandee, l.produit_unite)}
             </Text>
             <InputNumber
@@ -626,7 +721,7 @@ export default function DemandesAchat() {
                 const next = [...prev]; next[i] = { ...next[i], quantite_confirmee: v }; return next
               })}
               style={{ width: 110 }}
-              addonAfter={l.produit_unite}
+              suffix={l.produit_unite}
             />
             <InputNumber
               min={0} step={0.01} precision={2}
@@ -635,7 +730,7 @@ export default function DemandesAchat() {
                 const next = [...prev]; next[i] = { ...next[i], prix_unitaire: v }; return next
               })}
               style={{ width: 120 }}
-              addonAfter={settings.devise || 'MAD'}
+              suffix={settings.devise || 'MAD'}
             />
           </div>
         ))}
@@ -647,15 +742,15 @@ export default function DemandesAchat() {
               border: '1px solid #e2e8f0', borderBottom: 'none',
             }}>
               <div style={{ background: '#f8fafc', padding: '10px 14px', textAlign: 'center' }}>
-                <div style={{ color: '#94a3b8', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total HT</div>
+                <div style={{ color: '#94a3b8', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total HT</div>
                 <div style={{ fontWeight: 700, fontSize: 14, color: '#1e293b', marginTop: 3 }}>{fmt(totalValider, devise)}</div>
               </div>
               <div style={{ background: '#fffbeb', padding: '10px 14px', textAlign: 'center', borderLeft: '1px solid #e2e8f0', borderRight: '1px solid #e2e8f0' }}>
-                <div style={{ color: '#b45309', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>TVA 20%</div>
+                <div style={{ color: '#b45309', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>TVA 20%</div>
                 <div style={{ fontWeight: 700, fontSize: 14, color: '#92400e', marginTop: 3 }}>{fmt(totalValider * 0.2, devise)}</div>
               </div>
               <div style={{ background: '#f0fdf4', padding: '10px 14px', textAlign: 'center' }}>
-                <div style={{ color: '#166534', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total TTC</div>
+                <div style={{ color: '#166534', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total TTC</div>
                 <div style={{ fontWeight: 700, fontSize: 14, color: '#15803d', marginTop: 3 }}>{fmt(totalValider * 1.2, devise)}</div>
               </div>
             </div>
@@ -683,67 +778,77 @@ export default function DemandesAchat() {
         </div>
       </Modal>
 
-      {/* ── Drawer Détail ── */}
+      {/* ── Drawer Détail : point central, toutes les actions libellées ── */}
       <Drawer
-        title={selected ? `Détail — ${selected.numero}` : ''}
+        title={selected ? `Demande d'achat ${selected.numero}` : ''}
         open={drawer}
         onClose={() => setDrawer(false)}
-        width={520}
+        size={540}
       >
-        {selected && (
-          <>
-            <div style={{ marginBottom: 16 }}>
-              <Tag color={STATUT_COLOR[selected.statut]}>{STATUT_LABEL[selected.statut]}</Tag>
-              {selected.bon_commande_id && (
-                <Button
-                  type="link"
-                  size="small"
-                  style={{ paddingLeft: 8, fontSize: 12, color: '#3b82f6' }}
-                  onClick={() => { setDrawer(false); navigate('/achats') }}
-                >
-                  → Voir BC #{String(selected.bon_commande_id).padStart(4, '0')}
-                </Button>
-              )}
-            </div>
-            <div style={{ marginBottom: 16 }}>
-              <Text strong>Fournisseur : </Text><Text>{selected.fournisseur_nom}</Text><br />
-              <Text strong>Date : </Text><Text>{selected.date ? new Date(selected.date).toLocaleDateString('fr-FR') : '—'}</Text><br />
-              {selected.notes && <><Text strong>Notes : </Text><Text>{selected.notes}</Text></>}
-            </div>
-            <Divider>Articles</Divider>
-            {(selected.lignes || []).map((l, i) => (
-              <div key={i} style={{
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                padding: '8px 0', borderBottom: '1px solid #f0f0f0',
-              }}>
-                <div>
-                  <Text strong>{l.produit_nom}</Text>
-                  <br />
-                  <Text type="secondary" style={{ fontSize: 12 }}>{l.produit_reference}</Text>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <Text>Dem. : {fmtQte(l.quantite_demandee, l.produit_unite)}</Text>
-                  {l.quantite_confirmee != null && (
-                    <><br /><Text type="success">Conf. : {fmtQte(l.quantite_confirmee, l.produit_unite)}</Text></>
-                  )}
-                  <br />
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    {fmt(l.prix_unitaire, settings.devise || 'MAD')} / {l.produit_unite}
-                  </Text>
-                </div>
+        {selected && (() => {
+          const { principale, autres } = actionsDA(selected)
+          return (
+            <>
+              <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <Tag color={STATUT_COLOR[selected.statut]} style={{ fontSize: 14, padding: '2px 10px' }}>
+                  {STATUT_LABEL[selected.statut]}
+                </Tag>
+                {selected.statut === 'brouillon' && (
+                  <Text type="secondary" style={{ fontSize: 14 }}>Étape suivante : l'envoyer au fournisseur</Text>
+                )}
+                {selected.statut === 'envoyée' && (
+                  <Text type="secondary" style={{ fontSize: 14 }}>Étape suivante : la valider en bon de commande</Text>
+                )}
               </div>
-            ))}
-            <div style={{ marginTop: 16, textAlign: 'right' }}>
-              <Text strong style={{ fontSize: 16 }}>
-                Total : {fmt(totalDA(selected), settings.devise || 'MAD')}
-              </Text>
-            </div>
-            <Divider />
-            <Button icon={<FilePdfOutlined />} onClick={() => handlePDF(selected)} block>
-              Télécharger le PDF
-            </Button>
-          </>
-        )}
+
+              {/* Actions */}
+              <div style={{ background: '#f8fafc', borderRadius: 10, padding: 14, marginBottom: 20 }}>
+                {principale && (
+                  <div style={{ marginBottom: autres.length ? 10 : 0 }}>
+                    <BoutonAction item={principale} />
+                  </div>
+                )}
+                <Space wrap size={8}>
+                  {autres.map(item => <BoutonAction key={item.key} item={item} />)}
+                </Space>
+              </div>
+
+              <div style={{ marginBottom: 16, fontSize: 15, lineHeight: 1.8 }}>
+                <Text strong>Fournisseur : </Text><Text>{selected.fournisseur_nom}</Text><br />
+                <Text strong>Date : </Text><Text>{selected.date ? new Date(selected.date).toLocaleDateString('fr-FR') : '—'}</Text><br />
+                {selected.notes && <><Text strong>Notes : </Text><Text>{selected.notes}</Text></>}
+              </div>
+              <Divider>Articles</Divider>
+              {(selected.lignes || []).map((l, i) => (
+                <div key={i} style={{
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  padding: '8px 0', borderBottom: '1px solid #f0f0f0',
+                }}>
+                  <div>
+                    <Text strong>{l.produit_nom}</Text>
+                    <br />
+                    <Text type="secondary" style={{ fontSize: 13 }}>{l.produit_reference}</Text>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <Text>Demandé : {fmtQte(l.quantite_demandee, l.produit_unite)}</Text>
+                    {l.quantite_confirmee != null && (
+                      <><br /><Text type="success">Confirmé : {fmtQte(l.quantite_confirmee, l.produit_unite)}</Text></>
+                    )}
+                    <br />
+                    <Text type="secondary" style={{ fontSize: 13 }}>
+                      {fmt(l.prix_unitaire, devise)} / {l.produit_unite}
+                    </Text>
+                  </div>
+                </div>
+              ))}
+              <div style={{ marginTop: 16, textAlign: 'right' }}>
+                <Text strong style={{ fontSize: 17 }}>
+                  Total : {fmt(totalDA(selected), devise)}
+                </Text>
+              </div>
+            </>
+          )
+        })()}
       </Drawer>
     </div>
   )

@@ -62,7 +62,13 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <ConfigProvider locale={frFR} theme={{ token: { colorPrimary: '#1e293b' } }}>
+    <ConfigProvider
+      locale={frFR}
+      theme={{
+        // Thème plus lisible pour tous : police 15, contrôles de 38 px
+        token: { colorPrimary: '#1e293b', fontSize: 15, controlHeight: 38 },
+      }}
+    >
       <AuthProvider>
         <SettingsProvider>
           <ImpayesProvider>

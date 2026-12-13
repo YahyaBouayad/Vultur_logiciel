@@ -2,7 +2,7 @@ import { Card, Col, Divider, Row, Segmented, Statistic, Typography, Select, Aler
 import {
   ArrowUpOutlined, ArrowDownOutlined, FileTextOutlined, TeamOutlined, WarningOutlined,
   PlusOutlined, UserAddOutlined, InboxOutlined, RightOutlined,
-  ExclamationCircleOutlined, AppstoreOutlined, CalendarOutlined, EyeOutlined,
+  ExclamationCircleOutlined, AppstoreOutlined, CalendarOutlined, ShoppingCartOutlined,
 } from '@ant-design/icons'
 import { useImpayes } from '../context/ImpayesContext'
 import { useNavigate } from 'react-router-dom'
@@ -12,6 +12,7 @@ import {
 } from 'recharts'
 import { useEffect, useState, useMemo } from 'react'
 import api from '../api/axios'
+import usePersistentState from '../hooks/usePersistentState'
 
 const { Title, Text } = Typography
 
@@ -28,6 +29,11 @@ function getDateLabel() {
   const d = new Date()
   return `${JOURS_SEMAINE[d.getDay()]} ${d.getDate()} ${MOIS_LONG[d.getMonth()]} ${d.getFullYear()}`
 }
+
+const SEUIL = 5
+// Même proposition que la page Produits : remonter le stock à 2 × le seuil d'alerte
+const quantiteProposee = (p) => Math.max(1, Math.ceil(2 * SEUIL - Math.max(0, Number(p.stock) || 0)))
+const urlCommander = (p) => `/demandes-achat?nouveau=1&produit=${p.id}&quantite=${quantiteProposee(p)}`
 
 const totalBL = (bl) =>
   bl.lignes.reduce((s, l) => s + l.quantite * Number(l.prix_unitaire) * (1 - Number(l.remise || 0) / 100), 0)
@@ -92,8 +98,8 @@ function buildChartData(bons, periode) {
 }
 
 export default function Dashboard() {
-  const [chartPeriode, setChartPeriode] = useState('6m')
-  const [blPeriode, setBlPeriode]       = useState('mois')
+  const [chartPeriode, setChartPeriode] = usePersistentState('dashboard:periodeCA', '6m')
+  const [blPeriode, setBlPeriode]       = usePersistentState('dashboard:periodeBL', 'mois')
   const [bons, setBons]                 = useState([])
   const [produits, setProduits]         = useState([])
   const [clients, setClients]           = useState([])
@@ -153,7 +159,7 @@ export default function Dashboard() {
 
   // ── KPI Row 2 ────────────────────────────────────────────────────────────
   const prodRupture        = useMemo(() => produits.filter(p => p.stock === 0 && !p.alerte_ignoree), [produits])
-  const prodAlerte         = useMemo(() => produits.filter(p => p.stock > 0 && p.stock <= 5 && !p.alerte_ignoree), [produits])
+  const prodAlerte         = useMemo(() => produits.filter(p => p.stock > 0 && p.stock <= SEUIL && !p.alerte_ignoree), [produits])
   const produitsAlerteList = useMemo(() => [...prodRupture, ...prodAlerte], [prodRupture, prodAlerte])
 
   const blEnCours = useMemo(() => bons.filter(b => b.statut === 'brouillon' || b.statut === 'validé').length, [bons])
@@ -214,10 +220,10 @@ export default function Dashboard() {
   ]
 
   const actionCards = [
-    { icon: <PlusOutlined style={{ fontSize: 22 }} />,     title: 'Nouveau BL',        color: '#3b82f6', bg: '#eff6ff', action: () => navigate('/bons-livraison', { state: { openAdd: true } }) },
-    { icon: <UserAddOutlined style={{ fontSize: 22 }} />,  title: 'Ajouter un client', color: '#10b981', bg: '#f0fdf4', action: () => navigate('/clients', { state: { openAdd: true } }) },
-    { icon: <InboxOutlined style={{ fontSize: 22 }} />,    title: 'Vérifier le stock', color: '#f59e0b', bg: '#fffbeb', action: () => navigate('/produits') },
-    { icon: <FileTextOutlined style={{ fontSize: 22 }} />, title: 'Voir les factures', color: '#8b5cf6', bg: '#f5f3ff', action: () => navigate('/factures') },
+    { icon: <PlusOutlined style={{ fontSize: 22 }} />,     title: 'Nouveau BL',          color: '#3b82f6', bg: '#eff6ff', action: () => navigate('/bons-livraison?nouveau=1') },
+    { icon: <UserAddOutlined style={{ fontSize: 22 }} />,  title: 'Ajouter un client',   color: '#10b981', bg: '#f0fdf4', action: () => navigate('/clients?nouveau=1') },
+    { icon: <InboxOutlined style={{ fontSize: 22 }} />,    title: 'Vérifier le stock',   color: '#f59e0b', bg: '#fffbeb', action: () => navigate('/produits') },
+    { icon: <FileTextOutlined style={{ fontSize: 22 }} />, title: 'Factures impayées',   color: '#8b5cf6', bg: '#f5f3ff', action: () => navigate('/factures?onglet=impayes') },
   ]
 
   const nbAlertesRetard = impayes.filter(i => i.niveau === 'retard' || i.niveau === 'critique').length
@@ -259,13 +265,14 @@ export default function Dashboard() {
     {
       title: '',
       key: 'action',
-      width: 60,
+      width: 90,
       render: (_, r) => (
         <Button
           size="small"
-          icon={<EyeOutlined />}
-          onClick={() => navigate('/bons-livraison', { state: { openBL: r.id } })}
-        />
+          onClick={(e) => { e.stopPropagation(); navigate(`/bons-livraison?ouvrir=${r.id}`) }}
+        >
+          Ouvrir
+        </Button>
       ),
     },
   ]
@@ -291,12 +298,12 @@ export default function Dashboard() {
         <Alert
           type="error"
           showIcon
-          message={
+          title={
             <span>
               <strong>{nbAlertesRetard} facture{nbAlertesRetard > 1 ? 's' : ''} en retard de paiement</strong>
               {' — '}
-              <a onClick={() => navigate('/factures')} style={{ color: '#dc2626', textDecoration: 'underline', cursor: 'pointer' }}>
-                Voir les factures
+              <a onClick={() => navigate('/factures?onglet=retard')} style={{ color: '#dc2626', textDecoration: 'underline', cursor: 'pointer' }}>
+                Voir les factures en retard
               </a>
             </span>
           }
@@ -322,9 +329,9 @@ export default function Dashboard() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <div style={{ color: card.color }}>{card.icon}</div>
-                  <Text strong style={{ fontSize: 14, color: '#1e293b' }}>{card.title}</Text>
+                  <Text strong style={{ fontSize: 15, color: '#1e293b' }}>{card.title}</Text>
                 </div>
-                <RightOutlined style={{ color: card.color, fontSize: 11 }} />
+                <RightOutlined style={{ color: card.color, fontSize: 13 }} />
               </div>
             </Card>
           </Col>
@@ -339,55 +346,55 @@ export default function Dashboard() {
               title={`CA — ${moisNomCurrent.charAt(0).toUpperCase() + moisNomCurrent.slice(1)}`}
               value={caMonthCurrent.toFixed(2)}
               suffix="MAD"
-              valueStyle={{ color: '#10b981', fontWeight: 700 }}
+              styles={{ content: { color: '#10b981', fontWeight: 700 } }}
             />
             {caVariation !== null ? (
-              <Text style={{ fontSize: 12, color: caVariation >= 0 ? '#10b981' : '#ef4444' }}>
+              <Text style={{ fontSize: 13, color: caVariation >= 0 ? '#10b981' : '#ef4444' }}>
                 {caVariation >= 0 ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
                 {' '}{Math.abs(caVariation).toFixed(1)}% vs {moisNomPrev}
               </Text>
             ) : (
-              <Text type="secondary" style={{ fontSize: 12 }}>Pas de données le mois précédent</Text>
+              <Text type="secondary" style={{ fontSize: 13 }}>Pas de données le mois précédent</Text>
             )}
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <Card
             style={{ borderRadius: 10, borderTop: '3px solid #ef4444', cursor: 'pointer' }}
-            onClick={() => navigate('/factures')}
+            onClick={() => navigate('/factures?onglet=impayes')}
             hoverable
           >
             <Statistic
               title="Factures impayées"
               value={facturesImpayes.length}
-              valueStyle={{ color: '#ef4444', fontWeight: 700 }}
+              styles={{ content: { color: '#ef4444', fontWeight: 700 } }}
               prefix={<ExclamationCircleOutlined />}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 13 }}>
               Solde : <Text strong style={{ color: '#ef4444' }}>{sommeImpayes.toFixed(2)} MAD TTC</Text>
             </Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #3b82f6' }}>
+          <Card style={{ borderRadius: 10, borderTop: '3px solid #3b82f6', cursor: 'pointer' }} hoverable onClick={() => navigate('/clients')}>
             <Statistic
               title="Clients actifs"
               value={clientsActifs}
-              valueStyle={{ color: '#3b82f6', fontWeight: 700 }}
+              styles={{ content: { color: '#3b82f6', fontWeight: 700 } }}
               prefix={<TeamOutlined />}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>{clients.length} clients au total</Text>
+            <Text type="secondary" style={{ fontSize: 13 }}>{clients.length} clients au total</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #8b5cf6' }}>
+          <Card style={{ borderRadius: 10, borderTop: '3px solid #8b5cf6', cursor: 'pointer' }} hoverable onClick={() => navigate('/produits')}>
             <Statistic
               title="Produits catalogue"
               value={produits.length}
-              valueStyle={{ color: '#8b5cf6', fontWeight: 700 }}
+              styles={{ content: { color: '#8b5cf6', fontWeight: 700 } }}
               prefix={<AppstoreOutlined />}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 13 }}>
               {prodRupture.length} rupture{prodRupture.length !== 1 ? 's' : ''} · {prodAlerte.length} alerte{prodAlerte.length !== 1 ? 's' : ''}
             </Text>
           </Card>
@@ -397,51 +404,58 @@ export default function Dashboard() {
       {/* KPI Row 2 */}
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #f59e0b' }}>
+          <Card style={{ borderRadius: 10, borderTop: '3px solid #f59e0b', cursor: 'pointer' }} hoverable onClick={() => navigate('/bons-livraison')}>
             <Statistic
               title="BL en cours"
               value={blEnCours}
-              valueStyle={{ color: '#f59e0b', fontWeight: 700 }}
+              styles={{ content: { color: '#f59e0b', fontWeight: 700 } }}
               prefix={<FileTextOutlined />}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>{blLivres} BL livré{blLivres !== 1 ? 's' : ''} au total</Text>
+            <Text type="secondary" style={{ fontSize: 13 }}>{blLivres} BL livré{blLivres !== 1 ? 's' : ''} au total</Text>
           </Card>
         </Col>
 
-        {/* Alertes stock avec mini-liste */}
+        {/* Alertes stock avec mini-liste : chaque produit propose « Commander » */}
         <Col xs={24} sm={12} lg={6}>
           <Card style={{ borderRadius: 10, borderTop: `3px solid ${produitsAlerteList.length > 0 ? '#ef4444' : '#10b981'}` }}>
             <div
-              style={{ cursor: produitsAlerteList.length === 0 ? 'pointer' : 'default' }}
-              onClick={produitsAlerteList.length === 0 ? () => navigate('/produits') : undefined}
+              style={{ cursor: 'pointer' }}
+              onClick={() => navigate(
+                prodRupture.length > 0 ? '/produits?filtre=rupture'
+                  : prodAlerte.length > 0 ? '/produits?filtre=faible' : '/produits'
+              )}
             >
               <Statistic
                 title="Alertes stock"
                 value={produitsAlerteList.length}
-                valueStyle={{ color: produitsAlerteList.length > 0 ? '#ef4444' : '#10b981', fontWeight: 700 }}
+                styles={{ content: { color: produitsAlerteList.length > 0 ? '#ef4444' : '#10b981', fontWeight: 700 } }}
                 prefix={<WarningOutlined />}
               />
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                {prodRupture.length} rupture{prodRupture.length !== 1 ? 's' : ''} · {prodAlerte.length} alerte{prodAlerte.length !== 1 ? 's' : ''}
+              <Text type="secondary" style={{ fontSize: 13 }}>
+                {prodRupture.length} rupture{prodRupture.length !== 1 ? 's' : ''} · {prodAlerte.length} stock{prodAlerte.length !== 1 ? 's' : ''} faible{prodAlerte.length !== 1 ? 's' : ''}
               </Text>
             </div>
             {produitsAlerteList.length > 0 && (
               <div style={{ marginTop: 10, borderTop: '1px solid #f0f0f0', paddingTop: 8 }}>
                 {produitsAlerteList.slice(0, 3).map(p => (
-                  <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                    <Text style={{ fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 110 }}>
-                      {p.nom}
-                    </Text>
-                    {p.stock === 0
-                      ? <Tag color="error"   style={{ fontSize: 10, margin: 0, padding: '0 4px' }}>Rupture</Tag>
-                      : <Tag color="warning" style={{ fontSize: 10, margin: 0, padding: '0 4px' }}>{p.stock}</Tag>
-                    }
+                  <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <Text style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
+                        {p.nom}
+                      </Text>
+                      {p.stock === 0
+                        ? <Tag color="error" style={{ margin: 0 }}>Rupture</Tag>
+                        : <Tag color="warning" style={{ margin: 0 }}>Reste {p.stock}</Tag>}
+                    </div>
+                    <Button size="small" icon={<ShoppingCartOutlined />} onClick={() => navigate(urlCommander(p))}>
+                      Commander
+                    </Button>
                   </div>
                 ))}
                 {produitsAlerteList.length > 3 && (
                   <a
-                    onClick={() => navigate('/produits')}
-                    style={{ fontSize: 11, color: '#64748b', display: 'block', marginTop: 4 }}
+                    onClick={() => navigate(prodRupture.length > 0 ? '/produits?filtre=rupture' : '/produits?filtre=faible')}
+                    style={{ fontSize: 13, color: '#475569', display: 'block', marginTop: 4 }}
                   >
                     +{produitsAlerteList.length - 3} autres →
                   </a>
@@ -471,8 +485,8 @@ export default function Dashboard() {
           >
             <div style={{ marginBottom: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                <Text style={{ fontSize: 12, color: '#64748b' }}>Brouillon</Text>
-                <Text style={{ fontSize: 12, fontWeight: 600 }}>{statutsBLPeriode.brouillon}</Text>
+                <Text style={{ fontSize: 13, color: '#64748b' }}>Brouillon</Text>
+                <Text style={{ fontSize: 13, fontWeight: 600 }}>{statutsBLPeriode.brouillon}</Text>
               </div>
               <Progress
                 percent={statutsBLPeriode.total ? Math.round(statutsBLPeriode.brouillon / statutsBLPeriode.total * 100) : 0}
@@ -483,8 +497,8 @@ export default function Dashboard() {
             </div>
             <div style={{ marginBottom: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                <Text style={{ fontSize: 12, color: '#3b82f6' }}>Validé</Text>
-                <Text style={{ fontSize: 12, fontWeight: 600 }}>{statutsBLPeriode.valide}</Text>
+                <Text style={{ fontSize: 13, color: '#3b82f6' }}>Validé</Text>
+                <Text style={{ fontSize: 13, fontWeight: 600 }}>{statutsBLPeriode.valide}</Text>
               </div>
               <Progress
                 percent={statutsBLPeriode.total ? Math.round(statutsBLPeriode.valide / statutsBLPeriode.total * 100) : 0}
@@ -495,8 +509,8 @@ export default function Dashboard() {
             </div>
             <div style={{ marginBottom: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                <Text style={{ fontSize: 12, color: '#10b981' }}>Livré</Text>
-                <Text style={{ fontSize: 12, fontWeight: 600 }}>{statutsBLPeriode.livre}</Text>
+                <Text style={{ fontSize: 13, color: '#10b981' }}>Livré</Text>
+                <Text style={{ fontSize: 13, fontWeight: 600 }}>{statutsBLPeriode.livre}</Text>
               </div>
               <Progress
                 percent={statutsBLPeriode.total ? Math.round(statutsBLPeriode.livre / statutsBLPeriode.total * 100) : 0}
@@ -509,13 +523,13 @@ export default function Dashboard() {
             <Divider style={{ margin: '8px 0' }} />
 
             {blLivresNonFactures.length === 0 ? (
-              <Text type="secondary" style={{ fontSize: 12 }}>✓ Tous les BL livrés sont facturés</Text>
+              <Text type="secondary" style={{ fontSize: 13 }}>✓ Tous les BL livrés sont facturés</Text>
             ) : (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={{ fontSize: 12 }}>
+                <Text style={{ fontSize: 13 }}>
                   <ExclamationCircleOutlined style={{ color: '#f59e0b', marginRight: 5 }} />
                   <strong>{blLivresNonFactures.length}</strong> BL non facturé{blLivresNonFactures.length > 1 ? 's' : ''}{' '}
-                  <Text type="secondary" style={{ fontSize: 11 }}>
+                  <Text type="secondary" style={{ fontSize: 13 }}>
                     ({montantNonFacture.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} MAD)
                   </Text>
                 </Text>
@@ -560,11 +574,11 @@ export default function Dashboard() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 11 }}
+                  tick={{ fontSize: 13 }}
                   interval={chartPeriode === '30j' ? 4 : 'preserveStartEnd'}
                 />
                 <YAxis
-                  tick={{ fontSize: 11 }}
+                  tick={{ fontSize: 13 }}
                   tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}
                 />
                 <Tooltip formatter={(v) => [`${Number(v).toFixed(2)} MAD`, 'CA']} />
@@ -589,7 +603,7 @@ export default function Dashboard() {
           <Card
             title="Derniers bons de livraison"
             style={{ borderRadius: 10 }}
-            extra={<a onClick={() => navigate('/bons-livraison')} style={{ fontSize: 12 }}>Voir tout</a>}
+            extra={<a onClick={() => navigate('/bons-livraison')} style={{ fontSize: 14 }}>Voir tout</a>}
           >
             <Table
               size="small"
@@ -598,6 +612,7 @@ export default function Dashboard() {
               pagination={false}
               columns={colonnesBL}
               locale={{ emptyText: 'Aucun bon de livraison' }}
+              onRow={(r) => ({ onClick: () => navigate(`/bons-livraison?ouvrir=${r.id}`), style: { cursor: 'pointer' } })}
             />
           </Card>
         </Col>

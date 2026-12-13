@@ -1,18 +1,22 @@
 import {
   Table, Button, Input, Space, Typography, Modal, Form,
   Select, InputNumber, Popconfirm, message, Tooltip, Drawer,
-  Divider, Badge, Empty, DatePicker, Upload, Popover
+  Divider, Badge, DatePicker, Upload, Popover, Segmented,
 } from 'antd'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
   CheckCircleOutlined, SendOutlined, MinusCircleOutlined,
   FilePdfOutlined, UploadOutlined
 } from '@ant-design/icons'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import dayjs from 'dayjs'
 import api from '../api/axios'
+import RowActions from '../components/RowActions'
+import PageEnTete from '../components/PageEnTete'
+import useActionUrl from '../hooks/useActionUrl'
+import usePersistentState from '../hooks/usePersistentState'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 const CYCLE       = ['brouillon', 'envoyé', 'reçu']
 const statutColor = { brouillon: 'default', envoyé: 'processing', reçu: 'success' }
@@ -29,11 +33,45 @@ const totalLigne = (l) =>
 const totalBC = (bc) =>
   bc.lignes.reduce((s, l) => s + l.quantite * Number(l.prix_unitaire) * (1 - Number(l.remise || 0) / 100), 0)
 
+const numBC = (id) => String(id).padStart(4, '0')
+
+const stop = (e) => e?.stopPropagation?.()
+
+// Bouton d'action du tiroir : libellé visible + confirmation en français simple si demandée
+function BoutonAction({ item }) {
+  const bouton = (
+    <Button
+      size="large"
+      type={item.primary ? 'primary' : 'default'}
+      danger={item.danger}
+      icon={item.icon}
+      onClick={item.confirm ? undefined : item.onClick}
+      style={item.primary ? { minWidth: 200 } : undefined}
+    >
+      {item.label}
+    </Button>
+  )
+  if (!item.confirm) return bouton
+  return (
+    <Popconfirm
+      title={item.confirm.titre}
+      description={item.confirm.texte ? <div style={{ maxWidth: 300, fontSize: 15 }}>{item.confirm.texte}</div> : null}
+      okText={item.confirm.okText || 'Oui, confirmer'}
+      cancelText="Non, revenir"
+      okButtonProps={{ danger: !!item.danger }}
+      onConfirm={item.onClick}
+    >
+      {bouton}
+    </Popconfirm>
+  )
+}
+
 export default function Achats() {
   const [bons, setBons]         = useState([])
-  const [filtered, setFiltered] = useState([])
-  const [loading, setLoading]   = useState(false)
+  const [loading, setLoading]   = useState(true)
+  const [charge, setCharge]     = useState(false) // premières données reçues (pour les liens ?ouvrir= / ?nouveau=)
   const [search, setSearch]     = useState('')
+  const [filtreStatut, setFiltreStatut] = usePersistentState('achats:statut', 'tous')
 
   const [fournisseurs, setFournisseurs] = useState([])
   const [produits, setProduits]         = useState([])
@@ -61,7 +99,6 @@ export default function Achats() {
   // referentiels=false : après une action sur un BC, seuls les BC sont rechargés
   // (fournisseurs et produits ne sont pas modifiés depuis cette page)
   const fetchAll = async ({ referentiels = true } = {}) => {
-    setLoading(true)
     try {
       const [bc, f, p] = await Promise.all([
         api.get('/bons-commande'),
@@ -69,7 +106,6 @@ export default function Achats() {
         referentiels ? api.get('/produits') : null,
       ])
       setBons(bc.data)
-      setFiltered(bc.data)
       if (f) setFournisseurs(f.data)
       if (p) setProduits(p.data)
       // Rafraîchit le drawer si un BC était sélectionné
@@ -77,23 +113,42 @@ export default function Achats() {
         if (!prev) return prev
         return bc.data.find(b => b.id === prev.id) || prev
       })
+      setCharge(true)
+    } catch {
+      message.error('Impossible de charger les bons de commande')
     } finally {
       setLoading(false)
     }
   }
 
-  useEffect(() => { fetchAll() }, [])
-
+  // Chargement initial (différé d'un tour : pas de mise à jour d'état synchrone dans l'effet)
   useEffect(() => {
-    const q = search.toLowerCase()
-    setFiltered(bons.filter(b => {
+    const t = setTimeout(() => { fetchAll() }, 0)
+    return () => clearTimeout(t)
+  }, [])
+
+  // Recherche (N° ou fournisseur) — appliquée avant le filtre de statut pour les compteurs
+  const trouves = useMemo(() => {
+    const q = search.toLowerCase().replace(/^#/, '')
+    return bons.filter(b => {
       const fourn = fournisseursById.get(b.fournisseur_id)
       return (
         String(b.id).includes(q) ||
         (fourn?.nom || '').toLowerCase().includes(q)
       )
-    }))
+    })
   }, [search, bons, fournisseursById])
+
+  const compte = useMemo(() => {
+    const c = { tous: trouves.length, brouillon: 0, envoyé: 0, reçu: 0 }
+    trouves.forEach(b => { if (c[b.statut] != null) c[b.statut] += 1 })
+    return c
+  }, [trouves])
+
+  const filtered = useMemo(
+    () => (filtreStatut === 'tous' ? trouves : trouves.filter(b => b.statut === filtreStatut)),
+    [trouves, filtreStatut]
+  )
 
   const openAdd = () => {
     form.resetFields()
@@ -109,6 +164,7 @@ export default function Achats() {
   }
 
   const openEdit = (record) => {
+    setDrawer(false) // une seule fenêtre à la fois
     form.setFieldsValue({
       fournisseur_id: record.fournisseur_id,
       date: dayjs(record.date),
@@ -128,6 +184,27 @@ export default function Achats() {
     setEditingId(record.id)
     setModalOpen(true)
   }
+
+  const openDetail = (record) => {
+    setSelected(record)
+    setDrawer(true)
+  }
+
+  /* ── Liens : ?ouvrir=<id>, ?nouveau=1 ── */
+  useActionUrl({
+    pret: charge,
+    onOuvrir: (id) => {
+      const bc = bons.find(b => b.id === id)
+      if (bc) {
+        // Le filtre mémorisé ne doit pas cacher le bon ouvert depuis un lien
+        if (filtreStatut !== 'tous' && filtreStatut !== bc.statut) setFiltreStatut('tous')
+        openDetail(bc)
+      } else {
+        message.warning(`Le bon de commande n° ${numBC(id)} est introuvable`)
+      }
+    },
+    onNouveau: () => openAdd(),
+  })
 
   const handleSave = async (values) => {
     if (lignes.some(l => !l.produit_id)) {
@@ -166,10 +243,15 @@ export default function Achats() {
       else if (modalMode === 'edit' && !pdfExistant) payload.pdf_base64 = null
       if (modalMode === 'edit') {
         await api.put(`/bons-commande/${editingId}`, payload)
-        message.success('Bon de commande modifié')
+        message.success(`Bon de commande n° ${numBC(editingId)} modifié`)
       } else {
-        await api.post('/bons-commande', payload)
-        message.success('Bon de commande créé')
+        const res = await api.post('/bons-commande', payload)
+        message.success(
+          res.data?.id
+            ? `Bon de commande n° ${numBC(res.data.id)} créé en brouillon. Pensez à le marquer envoyé une fois transmis au fournisseur.`
+            : 'Bon de commande créé',
+          5,
+        )
       }
       setModalOpen(false)
       fetchAll({ referentiels: false })
@@ -190,9 +272,15 @@ export default function Achats() {
   const handleAvancer = async (bc) => {
     const idx = CYCLE.indexOf(bc.statut)
     if (idx >= CYCLE.length - 1) return
+    const suivant = CYCLE[idx + 1]
     try {
-      await api.put(`/bons-commande/${bc.id}/statut`, { statut: CYCLE[idx + 1] })
-      message.success(`Statut mis à jour : ${statutLabel[CYCLE[idx + 1]]}`)
+      await api.put(`/bons-commande/${bc.id}/statut`, { statut: suivant })
+      message.success(
+        suivant === 'reçu'
+          ? `Bon de commande n° ${numBC(bc.id)} marqué reçu — le stock des produits a été augmenté`
+          : `Bon de commande n° ${numBC(bc.id)} marqué envoyé au fournisseur`,
+        4,
+      )
       fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
@@ -202,7 +290,8 @@ export default function Achats() {
   const handleDelete = async (id) => {
     try {
       await api.delete(`/bons-commande/${id}`)
-      message.success('Bon de commande supprimé')
+      message.success(`Bon de commande n° ${numBC(id)} supprimé`)
+      if (selected?.id === id) setDrawer(false)
       fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
@@ -281,11 +370,41 @@ export default function Achats() {
       const res = await api.get(`/bons-commande/${bc.id}/pdf`)
       const link = document.createElement('a')
       link.href = `data:application/pdf;base64,${res.data.pdf_base64}`
-      link.download = `BC-${String(bc.id).padStart(4, '0')}.pdf`
+      link.download = `BC-${numBC(bc.id)}.pdf`
       link.click()
     } catch {
       message.error('Erreur lors du téléchargement du PDF')
     }
+  }
+
+  /* ── Action suivante selon le statut : brouillon → « Marquer envoyé », envoyé → « Marquer reçu » ── */
+  const actionSuivante = (bc) => {
+    const na = nextAction[bc.statut]
+    if (!na) return null
+    const item = {
+      key: 'avancer', label: na.label, icon: na.icon, primary: true,
+      onClick: () => handleAvancer(bc),
+    }
+    if (bc.statut === 'envoyé') {
+      // Réception = entrée en stock définitive : on explique la conséquence avant d'agir
+      const nb = bc.lignes.length
+      item.confirm = {
+        titre: `Marquer le bon n° ${numBC(bc.id)} comme reçu ?`,
+        texte: `Le stock ${nb > 1 ? `des ${nb} produits` : 'du produit'} sera augmenté des quantités commandées et le prix d'achat mis à jour. Cette action ne peut pas être annulée.`,
+        okText: 'Oui, marchandise reçue',
+      }
+    }
+    return item
+  }
+
+  const itemSupprimer = (bc) => bc.statut === 'brouillon' && {
+    key: 'supprimer', label: 'Supprimer', icon: <DeleteOutlined />, danger: true,
+    onClick: () => handleDelete(bc.id),
+    confirm: {
+      titre: `Supprimer le bon de commande n° ${numBC(bc.id)} ?`,
+      texte: 'Il sera effacé définitivement. Cette action ne peut pas être annulée.',
+      okText: 'Oui, supprimer',
+    },
   }
 
   const columns = [
@@ -293,8 +412,8 @@ export default function Achats() {
       title: 'N°',
       dataIndex: 'id',
       key: 'id',
-      width: 70,
-      render: (v) => <Text code>#{v}</Text>,
+      width: 90,
+      render: (v) => <Text strong style={{ color: '#1d4ed8' }}>#{numBC(v)}</Text>,
     },
     {
       title: 'Fournisseur',
@@ -329,88 +448,71 @@ export default function Achats() {
       title: 'Notes',
       key: 'notes',
       render: (_, record) => (
-        <Popover
-          open={noteEdit.id === record.id}
-          onOpenChange={(open) => {
-            if (open) setNoteEdit({ id: record.id, value: record.notes || '' })
-            else setNoteEdit({ id: null, value: '' })
-          }}
-          trigger="click"
-          title={<span style={{ fontWeight: 600 }}>Note — BC #{record.id}</span>}
-          content={
-            <div style={{ width: 280 }}>
-              <Input.TextArea
-                rows={3}
-                value={noteEdit.value}
-                onChange={(e) => setNoteEdit((prev) => ({ ...prev, value: e.target.value }))}
-                placeholder="Ajouter une note de suivi..."
-                autoFocus
-              />
-              <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
-                <Button size="small" onClick={() => setNoteEdit({ id: null, value: '' })}>
-                  Annuler
-                </Button>
-                <Button size="small" type="primary"
-                  style={{ background: '#1e293b', borderColor: '#1e293b' }}
-                  onClick={() => saveNote(record, noteEdit.value)}>
-                  Enregistrer
-                </Button>
+        // Le clic sur la note ne doit pas ouvrir le détail de la ligne
+        // (les événements de la bulle remontent jusqu'à la ligne à travers le portail)
+        <div onClick={stop}>
+          <Popover
+            open={noteEdit.id === record.id}
+            onOpenChange={(open) => {
+              if (open) setNoteEdit({ id: record.id, value: record.notes || '' })
+              else setNoteEdit({ id: null, value: '' })
+            }}
+            trigger="click"
+            title={<span style={{ fontWeight: 600 }}>Note — BC #{record.id}</span>}
+            content={
+              <div style={{ width: 280 }}>
+                <Input.TextArea
+                  rows={3}
+                  value={noteEdit.value}
+                  onChange={(e) => setNoteEdit((prev) => ({ ...prev, value: e.target.value }))}
+                  placeholder="Ajouter une note de suivi..."
+                  autoFocus
+                />
+                <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
+                  <Button onClick={() => setNoteEdit({ id: null, value: '' })}>
+                    Annuler
+                  </Button>
+                  <Button type="primary"
+                    style={{ background: '#1e293b', borderColor: '#1e293b' }}
+                    onClick={() => saveNote(record, noteEdit.value)}>
+                    Enregistrer
+                  </Button>
+                </div>
               </div>
+            }
+          >
+            <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, maxWidth: 200 }}>
+              {record.notes ? (
+                <Text style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 180 }}>
+                  {record.notes}
+                </Text>
+              ) : (
+                <Text type="secondary" style={{ fontSize: 14, fontStyle: 'italic' }}>Ajouter une note…</Text>
+              )}
+              <EditOutlined style={{ color: '#94a3b8', fontSize: 13, flexShrink: 0 }} />
             </div>
-          }
-        >
-          <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, maxWidth: 200 }}>
-            {record.notes ? (
-              <Text style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 180 }}>
-                {record.notes}
-              </Text>
-            ) : (
-              <Text type="secondary" style={{ fontSize: 12, fontStyle: 'italic' }}>Ajouter une note…</Text>
-            )}
-            <EditOutlined style={{ color: '#94a3b8', fontSize: 11, flexShrink: 0 }} />
-          </div>
-        </Popover>
+          </Popover>
+        </div>
       ),
     },
     {
       title: 'Actions',
       key: 'actions',
-      width: 200,
       render: (_, record) => (
-        <Space size={4}>
-          <Tooltip title="Voir le détail">
-            <Button size="small" onClick={() => { setSelected(record); setDrawer(true) }}>
-              Détail
-            </Button>
-          </Tooltip>
-          {record.has_pdf && (
-            <Tooltip title="Télécharger le PDF">
-              <Button size="small" icon={<FilePdfOutlined />}
-                style={{ color: '#dc2626', borderColor: '#dc2626' }}
-                onClick={() => downloadPdf(record)} />
-            </Tooltip>
-          )}
-          {record.statut === 'brouillon' && (
-            <Tooltip title="Modifier">
-              <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(record)} />
-            </Tooltip>
-          )}
-          {nextAction[record.statut] && (
-            <Tooltip title={nextAction[record.statut].label}>
-              <Button size="small" type="primary" ghost
-                icon={nextAction[record.statut].icon}
-                onClick={() => handleAvancer(record)} />
-            </Tooltip>
-          )}
-          {record.statut === 'brouillon' && (
-            <Tooltip title="Supprimer">
-              <Popconfirm title="Supprimer ce bon de commande ?"
-                onConfirm={() => handleDelete(record.id)} okText="Oui" cancelText="Non">
-                <Button icon={<DeleteOutlined />} size="small" danger />
-              </Popconfirm>
-            </Tooltip>
-          )}
-        </Space>
+        <RowActions
+          principales={[actionSuivante(record)]}
+          autres={[
+            record.statut === 'brouillon' && {
+              key: 'modifier', label: 'Modifier', icon: <EditOutlined />,
+              onClick: () => openEdit(record),
+            },
+            record.has_pdf && {
+              key: 'pdf', label: 'Télécharger le PDF joint', icon: <FilePdfOutlined />,
+              onClick: () => downloadPdf(record),
+            },
+            itemSupprimer(record),
+          ]}
+        />
       ),
     },
   ]
@@ -419,23 +521,38 @@ export default function Achats() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <Title level={4} style={{ margin: 0, color: '#1e293b' }}>Achats — Bons de commande</Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}
-          style={{ background: '#1e293b', borderColor: '#1e293b' }}>
-          Nouveau bon de commande
-        </Button>
-      </div>
+      <PageEnTete
+        titre="Bons de commande"
+        sousTitre="Commandes passées aux fournisseurs : brouillon → envoyé → reçu (le stock augmente à la réception)"
+        actions={
+          <Button type="primary" size="large" icon={<PlusOutlined />} onClick={openAdd}
+            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+            Nouveau bon de commande
+          </Button>
+        }
+      />
 
       <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
-        <Input
-          prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
-          placeholder="Rechercher par N° ou fournisseur..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ maxWidth: 360, marginBottom: 16 }}
-          allowClear
-        />
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
+          <Input
+            prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+            placeholder="Rechercher par N° ou fournisseur..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ maxWidth: 360 }}
+            allowClear
+          />
+          <Segmented
+            value={filtreStatut}
+            onChange={setFiltreStatut}
+            options={[
+              { value: 'tous',      label: `Tous (${compte.tous})` },
+              { value: 'brouillon', label: `Brouillons (${compte.brouillon})` },
+              { value: 'envoyé',    label: `Envoyés (${compte.envoyé})` },
+              { value: 'reçu',      label: `Reçus (${compte.reçu})` },
+            ]}
+          />
+        </div>
         <Table
           columns={columns}
           dataSource={filtered}
@@ -443,11 +560,13 @@ export default function Achats() {
           loading={loading}
           pagination={{ pageSize: 10, showTotal: (t) => `${t} bon(s)` }}
           locale={{ emptyText: 'Aucun bon de commande' }}
+          onRow={(r) => ({ onClick: () => openDetail(r), style: { cursor: 'pointer' } })}
         />
       </div>
 
       {/* Modal création / modification */}
       <Modal
+        zIndex={1100}
         title={modalMode === 'edit' ? `Modifier le BC #${editingId}` : 'Nouveau bon de commande'}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
@@ -492,15 +611,15 @@ export default function Achats() {
             )}
           </Form.Item>
 
-          <Divider orientation="left" style={{ fontSize: 13 }}>Lignes de commande</Divider>
+          <Divider titlePlacement="start" style={{ fontSize: 14 }}>Lignes de commande</Divider>
 
           {/* En-tête colonnes */}
           <div style={{ display: 'grid', gridTemplateColumns: '3fr 70px 130px 100px 120px 32px', gap: 8, marginBottom: 6, padding: '0 2px' }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>Produit</Text>
-            <Text type="secondary" style={{ fontSize: 12 }}>Qté</Text>
-            <Text type="secondary" style={{ fontSize: 12 }}>Prix unitaire</Text>
-            <Text type="secondary" style={{ fontSize: 12 }}>Remise</Text>
-            <Text type="secondary" style={{ fontSize: 12, textAlign: 'right' }}>Sous-total</Text>
+            <Text type="secondary" style={{ fontSize: 14 }}>Produit</Text>
+            <Text type="secondary" style={{ fontSize: 14 }}>Qté</Text>
+            <Text type="secondary" style={{ fontSize: 14 }}>Prix unitaire</Text>
+            <Text type="secondary" style={{ fontSize: 14 }}>Remise</Text>
+            <Text type="secondary" style={{ fontSize: 14, textAlign: 'right' }}>Sous-total</Text>
             <div />
           </div>
 
@@ -525,12 +644,12 @@ export default function Achats() {
               <InputNumber
                 min={0} precision={2} value={ligne.prix_unitaire}
                 onChange={(v) => updateLigne(idx, 'prix_unitaire', v)}
-                style={{ width: '100%' }} addonAfter="MAD"
+                style={{ width: '100%' }} suffix="MAD"
               />
               <InputNumber
                 min={-100} max={100} precision={1} value={ligne.remise ?? 0}
                 onChange={(v) => updateLigne(idx, 'remise', v ?? 0)}
-                style={{ width: '100%' }} addonAfter="%"
+                style={{ width: '100%' }} suffix="%"
               />
               <div style={{ textAlign: 'right', fontWeight: 600, fontSize: 13, color: '#0f172a', whiteSpace: 'nowrap' }}>
                 {totalLigne(ligne).toFixed(2)} MAD
@@ -569,21 +688,21 @@ export default function Achats() {
                     border: '1px solid #e2e8f0', borderBottom: 'none',
                   }}>
                     <div style={{ background: '#f8fafc', padding: '10px 14px', textAlign: 'center' }}>
-                      <div style={{ color: '#94a3b8', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total HT</div>
+                      <div style={{ color: '#94a3b8', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total HT</div>
                       <div style={{ fontWeight: 700, fontSize: 14, color: '#1e293b', marginTop: 3 }}>
-                        {displayHT.toFixed(2)} <span style={{ fontSize: 11, color: '#94a3b8' }}>MAD</span>
+                        {displayHT.toFixed(2)} <span style={{ fontSize: 13, color: '#94a3b8' }}>MAD</span>
                       </div>
                     </div>
                     <div style={{ background: '#fffbeb', padding: '10px 14px', textAlign: 'center', borderLeft: '1px solid #e2e8f0', borderRight: '1px solid #e2e8f0' }}>
-                      <div style={{ color: '#b45309', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>TVA 20%</div>
+                      <div style={{ color: '#b45309', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>TVA 20%</div>
                       <div style={{ fontWeight: 700, fontSize: 14, color: '#92400e', marginTop: 3 }}>
-                        {displayTVA.toFixed(2)} <span style={{ fontSize: 11, color: '#b45309' }}>MAD</span>
+                        {displayTVA.toFixed(2)} <span style={{ fontSize: 13, color: '#b45309' }}>MAD</span>
                       </div>
                     </div>
                     <div style={{ background: '#f0fdf4', padding: '10px 14px', textAlign: 'center' }}>
-                      <div style={{ color: '#166534', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total TTC</div>
+                      <div style={{ color: '#166534', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total TTC</div>
                       <div style={{ fontWeight: 700, fontSize: 14, color: '#15803d', marginTop: 3 }}>
-                        {displayTTC.toFixed(2)} <span style={{ fontSize: 11, color: '#166534' }}>MAD</span>
+                        {displayTTC.toFixed(2)} <span style={{ fontSize: 13, color: '#166534' }}>MAD</span>
                       </div>
                     </div>
                   </div>
@@ -619,7 +738,7 @@ export default function Achats() {
         title={null}
         open={drawer}
         onClose={() => setDrawer(false)}
-        width={560}
+        size={560}
         styles={{ body: { padding: 0 } }}
       >
         {selected && (
@@ -628,7 +747,7 @@ export default function Achats() {
             <div style={{ background: 'linear-gradient(135deg, #1e293b 0%, #334155 100%)', padding: '24px 24px 20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
-                  <div style={{ color: 'rgba(255,255,255,0.5)', fontSize: 11, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                  <div style={{ color: 'rgba(255,255,255,0.5)', fontSize: 13, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
                     Bon de commande
                   </div>
                   <div style={{ fontSize: 26, fontWeight: 700, color: '#fff', marginTop: 4, letterSpacing: '-0.5px' }}>
@@ -639,7 +758,7 @@ export default function Achats() {
                       display: 'inline-block',
                       padding: '3px 10px',
                       borderRadius: 20,
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: 600,
                       background: selected.statut === 'reçu' ? '#22c55e22' : selected.statut === 'envoyé' ? '#3b82f622' : '#ffffff22',
                       color: selected.statut === 'reçu' ? '#86efac' : selected.statut === 'envoyé' ? '#93c5fd' : '#cbd5e1',
@@ -650,7 +769,7 @@ export default function Achats() {
                     {selected.tva_incluse && (
                       <span style={{
                         display: 'inline-block', padding: '3px 10px', borderRadius: 20,
-                        fontSize: 12, fontWeight: 600,
+                        fontSize: 13, fontWeight: 600,
                         background: '#86efac22', color: '#86efac', border: '1px solid #86efac55',
                       }}>
                         TVA 20% incluse
@@ -659,11 +778,11 @@ export default function Achats() {
                   </div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ color: 'rgba(255,255,255,0.5)', fontSize: 11, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Total</div>
+                  <div style={{ color: 'rgba(255,255,255,0.5)', fontSize: 13, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Total</div>
                   <div style={{ fontSize: 24, fontWeight: 700, color: '#fff', marginTop: 4 }}>
                     {totalBC(selected).toFixed(2)}
                   </div>
-                  <div style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12 }}>MAD</div>
+                  <div style={{ color: 'rgba(255,255,255,0.4)', fontSize: 13 }}>MAD</div>
                 </div>
               </div>
             </div>
@@ -671,16 +790,47 @@ export default function Achats() {
             {/* Corps */}
             <div style={{ padding: 24 }}>
 
+              {/* Actions : l'étape suivante est mise en avant */}
+              {(() => {
+                const suivante = actionSuivante(selected)
+                const sup = itemSupprimer(selected)
+                return (
+                  <div style={{ background: '#f8fafc', borderRadius: 10, padding: 14, marginBottom: 20 }}>
+                    {suivante ? (
+                      <div style={{ marginBottom: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <BoutonAction item={suivante} />
+                        <Text type="secondary" style={{ fontSize: 14 }}>
+                          {selected.statut === 'brouillon'
+                            ? 'Une fois le bon transmis au fournisseur'
+                            : 'Quand la marchandise est arrivée'}
+                        </Text>
+                      </div>
+                    ) : (
+                      <div style={{ marginBottom: 10, fontSize: 15, color: '#15803d', fontWeight: 600 }}>
+                        <CheckCircleOutlined /> Marchandise reçue — stock déjà mis à jour
+                      </div>
+                    )}
+                    <Space wrap size={8}>
+                      <BoutonAction item={{
+                        key: 'modifier', label: 'Modifier', icon: <EditOutlined />,
+                        onClick: () => openEdit(selected),
+                      }} />
+                      {sup && <BoutonAction item={sup} />}
+                    </Space>
+                  </div>
+                )
+              })()}
+
               {/* Infos principales */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
                 <div style={{ background: '#f8fafc', borderRadius: 10, padding: '12px 16px' }}>
-                  <div style={{ color: '#94a3b8', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Fournisseur</div>
+                  <div style={{ color: '#94a3b8', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Fournisseur</div>
                   <div style={{ fontWeight: 600, color: '#1e293b', marginTop: 6, fontSize: 14 }}>
                     {fournisseursById.get(selected.fournisseur_id)?.nom || '—'}
                   </div>
                 </div>
                 <div style={{ background: '#f8fafc', borderRadius: 10, padding: '12px 16px' }}>
-                  <div style={{ color: '#94a3b8', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Date</div>
+                  <div style={{ color: '#94a3b8', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Date</div>
                   <div style={{ fontWeight: 600, color: '#1e293b', marginTop: 6, fontSize: 14 }}>
                     {new Date(selected.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
                   </div>
@@ -690,7 +840,7 @@ export default function Achats() {
               {/* Notes */}
               {selected.notes && (
                 <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10, padding: '12px 16px', marginBottom: 20 }}>
-                  <div style={{ color: '#92400e', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>Notes</div>
+                  <div style={{ color: '#92400e', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>Notes</div>
                   <div style={{ color: '#78350f', fontSize: 13 }}>{selected.notes}</div>
                 </div>
               )}
@@ -706,9 +856,10 @@ export default function Achats() {
                     </Button>
                     <Popconfirm
                       title="Supprimer le PDF joint ?"
+                      description="Le fichier joint sera retiré de ce bon de commande."
                       onConfirm={() => removePdfFromBC(selected)}
-                      okText="Oui" cancelText="Non" okButtonProps={{ danger: true }}>
-                      <Button icon={<DeleteOutlined />} danger size="small" />
+                      okText="Oui, supprimer le PDF" cancelText="Non, revenir" okButtonProps={{ danger: true }}>
+                      <Button icon={<DeleteOutlined />} danger>Supprimer le PDF</Button>
                     </Popconfirm>
                   </Space>
                 ) : (
@@ -738,7 +889,7 @@ export default function Achats() {
                         <div style={{ fontWeight: 600, color: '#1e293b', fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {p ? p.nom : `Produit #${l.produit_id}`}
                         </div>
-                        <div style={{ color: '#94a3b8', fontSize: 12, marginTop: 2 }}>
+                        <div style={{ color: '#94a3b8', fontSize: 13, marginTop: 2 }}>
                           {p?.reference && <span style={{ marginRight: 6 }}>{p.reference} ·</span>}
                           {Number(l.prix_unitaire).toFixed(2)} MAD / u.
                           {Number(l.remise || 0) !== 0 && (
@@ -769,20 +920,13 @@ export default function Achats() {
                     {selected.tva_incluse ? 'Total TTC' : 'Total HT'}
                   </span>
                   {selected.tva_incluse && (
-                    <div style={{ color: '#86efac', fontSize: 11, marginTop: 2 }}>
+                    <div style={{ color: '#86efac', fontSize: 13, marginTop: 2 }}>
                       HT : {(totalBC(selected) / 1.2).toFixed(2)} · TVA : {(totalBC(selected) - totalBC(selected) / 1.2).toFixed(2)}
                     </div>
                   )}
                 </div>
                 <span style={{ color: '#fff', fontWeight: 700, fontSize: 18 }}>{totalBC(selected).toFixed(2)} MAD</span>
               </div>
-
-              {/* Bouton modifier */}
-              <Button icon={<EditOutlined />} block size="large"
-                onClick={() => { setDrawer(false); openEdit(selected) }}
-                style={{ borderColor: '#e2e8f0', color: '#1e293b', fontWeight: 600 }}>
-                Modifier ce bon de commande
-              </Button>
 
             </div>
           </>

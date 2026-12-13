@@ -1,7 +1,7 @@
-import { Table, Typography, Tag, Button, Space, Tooltip, Select, Input, Card, Row, Col, Statistic } from 'antd'
+import { Table, Typography, Tag, Button, Space, Tooltip, Select, Input, Card, Row, Col, Statistic, message } from 'antd'
 import {
   FileProtectOutlined, FilePdfOutlined, SearchOutlined,
-  EuroOutlined, FileTextOutlined,
+  EuroOutlined, FileTextOutlined, PlusOutlined, ClearOutlined,
 } from '@ant-design/icons'
 import { useEffect, useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -9,8 +9,13 @@ import { pdf } from '@react-pdf/renderer'
 import api from '../api/axios'
 import { useSettings } from '../context/SettingsContext'
 import AvoirPDF from '../components/pdf/AvoirPDF'
+import AvoirModal from '../components/AvoirModal'
+import PageEnTete from '../components/PageEnTete'
+import RowActions from '../components/RowActions'
+import useActionUrl, { versEntier } from '../hooks/useActionUrl'
+import usePersistentState from '../hooks/usePersistentState'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 const MOTIF_LABEL = {
   annulation: 'Annulation',
@@ -26,26 +31,56 @@ const MOTIF_COLOR = {
 export default function Avoirs() {
   const [avoirs, setAvoirs]     = useState([])
   const [clients, setClients]   = useState([])
-  const [loading, setLoading]   = useState(false)
+  const [version, setVersion]   = useState(0)           // +1 → rechargement
+  const [chargeVersion, setChargeVersion] = useState(-1) // dernière version reçue
   const [search, setSearch]     = useState('')
-  const [filterMotif, setFilterMotif]     = useState(null)
-  const [filterClient, setFilterClient]   = useState(null)
+  // Filtres mémorisés pour la page (la recherche texte ne l'est pas)
+  const [filterMotif, setFilterMotif]   = usePersistentState('avoirs:motif', null)
+  const [filterClient, setFilterClient] = usePersistentState('avoirs:client', null)
   const [pdfLoadingIds, setPdfLoadingIds] = useState(new Set())
+  const [enAvant, setEnAvant] = useState(null) // avoir ouvert par ?ouvrir= (ligne surlignée)
+
+  // Fenêtre « Nouvel avoir » : facture null → choix de la facture dans la fenêtre
+  const [fenetre, setFenetre] = useState({ open: false, facture: null })
 
   const { settings } = useSettings()
   const navigate = useNavigate()
 
   useEffect(() => {
-    setLoading(true)
+    let annule = false
     Promise.all([
       api.get('/avoirs'),
       api.get('/clients'),
     ]).then(([av, cl]) => {
+      if (annule) return
       setAvoirs(av.data)
       setClients(cl.data)
     }).catch(() => {})
-      .finally(() => setLoading(false))
-  }, [])
+      .finally(() => { if (!annule) setChargeVersion(version) })
+    return () => { annule = true }
+  }, [version])
+  const loading = chargeVersion !== version
+  const pret = chargeVersion >= 0
+
+  // ?nouveau=1[&facture=<id>] → fenêtre de création ; ?ouvrir=<id> → avoir mis en évidence
+  useActionUrl({
+    pret,
+    onNouveau: (params) => {
+      const factureId = versEntier(params.facture)
+      setFenetre({ open: true, facture: factureId != null ? { id: factureId } : null })
+    },
+    onOuvrir: (id) => {
+      const avoir = avoirs.find(a => a.id === id)
+      if (!avoir) {
+        message.error('Avoir introuvable')
+        return
+      }
+      setSearch(avoir.numero)
+      setFilterMotif(null)
+      setFilterClient(null)
+      setEnAvant(avoir.id)
+    },
+  })
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase()
@@ -57,10 +92,19 @@ export default function Avoirs() {
     })
   }, [avoirs, search, filterMotif, filterClient])
 
+  const filtresActifs = !!(search || filterMotif || filterClient)
+  const effacerFiltres = () => {
+    setSearch('')
+    setFilterMotif(null)
+    setFilterClient(null)
+    setEnAvant(null)
+  }
+
   const totalMontant    = useMemo(() => filtered.reduce((s, a) => s + Number(a.montant_ht), 0), [filtered])
   const totalMontantTTC = useMemo(() => filtered.reduce((s, a) => s + Number(a.montant_ttc || 0), 0), [filtered])
 
   const nomClient = (id) => clients.find(c => c.id === id)?.nom || '—'
+  const ouvrirFacture = (avoir) => navigate(`/factures?ouvrir=${avoir.facture_id}`)
 
   const downloadPDF = async (avoir) => {
     setPdfLoadingIds(prev => new Set([...prev, avoir.id]))
@@ -77,7 +121,7 @@ export default function Avoirs() {
       a.click()
       URL.revokeObjectURL(url)
     } catch {
-      /* silencieux */
+      message.error('Erreur lors de la génération du PDF')
     } finally {
       setPdfLoadingIds(prev => { const s = new Set(prev); s.delete(avoir.id); return s })
     }
@@ -97,10 +141,9 @@ export default function Avoirs() {
       render: (v, r) => (
         <Button
           type="link"
-          size="small"
           icon={<FileTextOutlined />}
           style={{ padding: 0, color: '#3b82f6' }}
-          onClick={() => navigate('/factures')}
+          onClick={(e) => { e.stopPropagation(); ouvrirFacture(r) }}
         >
           {v}
         </Button>
@@ -144,35 +187,39 @@ export default function Avoirs() {
     {
       title: 'Note',
       dataIndex: 'notes',
-      render: v => v ? <Text type="secondary" style={{ fontSize: 12 }}>{v}</Text> : <Text type="secondary">—</Text>,
+      render: v => v ? <Text type="secondary" style={{ fontSize: 14 }}>{v}</Text> : <Text type="secondary">—</Text>,
     },
     {
-      title: '',
+      title: 'Actions',
       key: 'actions',
-      width: 60,
-      render: (_, record) => (
-        <Tooltip title="Télécharger PDF">
-          <Button
-            size="small"
-            icon={<FilePdfOutlined />}
-            loading={pdfLoadingIds.has(record.id)}
-            onClick={() => downloadPDF(record)}
-            style={{ color: '#059669', borderColor: '#059669' }}
+      width: 230,
+      render: (_, record) => {
+        const enCours = pdfLoadingIds.has(record.id)
+        return (
+          <RowActions
+            principales={[
+              { key: 'pdf', label: enCours ? 'PDF…' : 'PDF', icon: <FilePdfOutlined />, disabled: enCours, onClick: () => downloadPDF(record) },
+              { key: 'facture', label: 'Voir la facture', icon: <FileTextOutlined />, onClick: () => ouvrirFacture(record) },
+            ]}
           />
-        </Tooltip>
-      ),
+        )
+      },
     },
   ]
 
   return (
     <div>
-      <div style={{ marginBottom: 24 }}>
-        <Title level={4} style={{ margin: 0, color: '#1e293b' }}>
-          <FileProtectOutlined style={{ color: '#059669', marginRight: 8 }} />
-          Avoirs / Notes de crédit
-        </Title>
-        <Text type="secondary">Historique de toutes les notes de crédit émises</Text>
-      </div>
+      <PageEnTete
+        titre="Avoirs / Notes de crédit"
+        icone={<FileProtectOutlined style={{ color: '#059669' }} />}
+        sousTitre="Remboursements ou réductions accordés sur une facture. Cliquez sur une ligne pour ouvrir la facture concernée."
+        actions={
+          <Button type="primary" size="large" icon={<PlusOutlined />}
+            onClick={() => setFenetre({ open: true, facture: null })}>
+            Nouvel avoir
+          </Button>
+        }
+      />
 
       {/* KPIs */}
       <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
@@ -195,7 +242,7 @@ export default function Avoirs() {
               valueStyle={{ color: '#3b82f6', fontWeight: 700 }}
               prefix={<EuroOutlined />}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>HT : {totalMontant.toFixed(2)} MAD</Text>
+            <Text type="secondary" style={{ fontSize: 14 }}>HT : {totalMontant.toFixed(2)} MAD</Text>
           </Card>
         </Col>
         <Col xs={24} sm={8}>
@@ -208,6 +255,11 @@ export default function Avoirs() {
           </Card>
         </Col>
       </Row>
+
+      <style>{`
+        .ligne-cliquable { cursor: pointer; }
+        .ligne-en-avant td { background: #ecfdf5 !important; }
+      `}</style>
 
       {/* Filtres + Tableau */}
       <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
@@ -223,9 +275,9 @@ export default function Avoirs() {
           <Select
             placeholder="Tous les motifs"
             allowClear
-            style={{ width: 200 }}
+            style={{ width: 210 }}
             value={filterMotif}
-            onChange={setFilterMotif}
+            onChange={v => setFilterMotif(v ?? null)}
             options={[
               { value: 'annulation', label: 'Annulation de facture' },
               { value: 'retour',     label: 'Retour marchandise' },
@@ -236,12 +288,15 @@ export default function Avoirs() {
             placeholder="Tous les clients"
             allowClear
             showSearch
-            style={{ width: 220 }}
+            style={{ width: 240 }}
             value={filterClient}
-            onChange={setFilterClient}
+            onChange={v => setFilterClient(v ?? null)}
             filterOption={(input, opt) => opt.label.toLowerCase().includes(input.toLowerCase())}
             options={clients.map(c => ({ value: c.id, label: c.nom }))}
           />
+          {filtresActifs && (
+            <Button icon={<ClearOutlined />} onClick={effacerFiltres}>Effacer les filtres</Button>
+          )}
         </Space>
 
         <Table
@@ -249,8 +304,11 @@ export default function Avoirs() {
           dataSource={filtered}
           rowKey="id"
           loading={loading}
+          rowClassName={(r) => `ligne-cliquable${r.id === enAvant ? ' ligne-en-avant' : ''}`}
+          onRow={(record) => ({ onClick: () => ouvrirFacture(record) })}
+          scroll={{ x: 1100 }}
           pagination={{ pageSize: 20, showTotal: t => `${t} avoir(s)` }}
-          locale={{ emptyText: 'Aucun avoir enregistré' }}
+          locale={{ emptyText: filtresActifs ? 'Aucun avoir ne correspond aux filtres' : 'Aucun avoir enregistré' }}
           summary={() => filtered.length > 0 && (
             <Table.Summary.Row>
               <Table.Summary.Cell colSpan={5} align="right">
@@ -271,6 +329,13 @@ export default function Avoirs() {
           )}
         />
       </div>
+
+      <AvoirModal
+        open={fenetre.open}
+        facture={fenetre.facture}
+        onClose={() => setFenetre(f => ({ ...f, open: false }))}
+        onSaved={() => setVersion(v => v + 1)}
+      />
     </div>
   )
 }

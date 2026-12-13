@@ -1,26 +1,26 @@
 import {
-  Typography, Select, Input, Card, Row, Col, Tabs, Table, Tag, Button,
-  Tooltip, Modal, Form, DatePicker, InputNumber, Popconfirm, message,
-  Progress, Empty, Space, Statistic
+  Typography, Select, Input, Card, Row, Col, Tabs, Table, Tag,
+  Tooltip, message, Progress, Empty, Statistic, Space,
 } from 'antd'
 import {
   CheckCircleOutlined, ExclamationCircleOutlined, PieChartOutlined,
-  SearchOutlined, PlusOutlined, DeleteOutlined, ArrowUpOutlined,
-  WalletOutlined, FileDoneOutlined, CreditCardOutlined, ClockCircleOutlined,
+  SearchOutlined, DeleteOutlined, ArrowUpOutlined,
+  WalletOutlined, CreditCardOutlined, ClockCircleOutlined,
+  FileTextOutlined, FolderOpenOutlined,
 } from '@ant-design/icons'
 import { useEffect, useState, useMemo } from 'react'
-import dayjs from 'dayjs'
+import { useNavigate } from 'react-router-dom'
 import api from '../api/axios'
 import { useImpayes } from '../context/ImpayesContext'
+import PaiementModal from '../components/PaiementModal'
+import RowActions from '../components/RowActions'
+import PageEnTete from '../components/PageEnTete'
+import useActionUrl, { versEntier } from '../hooks/useActionUrl'
+import usePersistentState from '../hooks/usePersistentState'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
-const MODE_OPTIONS = [
-  { value: 'virement',  label: 'Virement bancaire' },
-  { value: 'chèque',    label: 'Chèque' },
-  { value: 'espèces',   label: 'Espèces' },
-  { value: 'carte',     label: 'Carte bancaire' },
-]
+const ONGLETS = ['en_attente', 'soldes', 'partiels', 'payees', 'directs']
 
 const MODE_COLOR = {
   virement: 'blue',
@@ -46,48 +46,51 @@ function StatutTag({ row }) {
 
 export default function SuiviPaiements() {
   const { refresh: refreshImpayes } = useImpayes()
+  const navigate = useNavigate()
   const [data, setData]           = useState([])
   const [encaisses, setEncaisses] = useState([])
   const [clients, setClients]     = useState([])
-  const [loading, setLoading]     = useState(false)
+  const [loading, setLoading]     = useState(true)
+  const [charge, setCharge]       = useState(false) // premier chargement terminé
 
+  // Onglet et client mémorisés ; la recherche texte reste éphémère
   const [search, setSearch]             = useState('')
-  const [filterClient, setFilterClient] = useState(null)
-  const [activeTab, setActiveTab]       = useState('en_attente')
+  const [filterClient, setFilterClient] = usePersistentState('encaissements:client', null)
+  const [ongletMemo, setActiveTab]      = usePersistentState('encaissements:onglet', 'en_attente')
+  const activeTab = ONGLETS.includes(ongletMemo) ? ongletMemo : 'en_attente'
 
   const [blsEnAttente, setBlsEnAttente] = useState([])
 
-  const [paiModal, setPaiModal]       = useState(false)
-  const [paiRow, setPaiRow]           = useState(null)
-  const [paiSubmitting, setPaiSubmitting] = useState(false)
-  const [paiForm] = Form.useForm()
+  // Fenêtre de paiement partagée (même fenêtre que dans Factures)
+  const [paiRow, setPaiRow] = useState(null)
+  const [expanded, setExpanded] = useState([])
 
-  const [encBlModal, setEncBlModal]           = useState(false)
-  const [encBlSelected, setEncBlSelected]     = useState(null)
-  const [encBlSubmitting, setEncBlSubmitting] = useState(false)
-  const [encBlForm] = Form.useForm()
+  // Requêtes sans setState synchrone (utilisable directement dans un effet)
+  const fetchAll = () =>
+    Promise.all([
+      api.get('/suivi-paiements'),
+      api.get('/clients'),
+      api.get('/bons-livraison/encaisses'),
+      api.get('/bons-livraison', { params: { statut: 'livré', limit: 500 } }),
+    ])
+      .then(([sv, cl, enc, bls]) => {
+        setData(sv.data)
+        setClients(cl.data)
+        setEncaisses(enc.data)
+        setBlsEnAttente(bls.data.items.filter(bl => !bl.facture_id && !bl.encaisse))
+      })
+      .catch(() => setData([]))
+      .finally(() => {
+        setLoading(false)
+        setCharge(true)
+      })
 
-  const load = async () => {
+  const load = () => {
     setLoading(true)
-    try {
-      const [sv, cl, enc, bls] = await Promise.all([
-        api.get('/suivi-paiements'),
-        api.get('/clients'),
-        api.get('/bons-livraison/encaisses'),
-        api.get('/bons-livraison', { params: { statut: 'livré', limit: 500 } }),
-      ])
-      setData(sv.data)
-      setClients(cl.data)
-      setEncaisses(enc.data)
-      setBlsEnAttente(bls.data.items.filter(bl => !bl.facture_id && !bl.encaisse))
-    } catch {
-      setData([])
-    } finally {
-      setLoading(false)
-    }
+    return fetchAll()
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { fetchAll() }, [])
 
   const nomClient = (id) => clients.find(c => c.id === id)?.nom || '—'
 
@@ -147,68 +150,32 @@ export default function SuiviPaiements() {
                   : activeTab === 'partiels'  ? paiementsPartiels
                   : facturesPayees
 
-  const openPaiModal = (row) => {
-    setPaiRow(row)
-    paiForm.setFieldsValue({ date: dayjs(), montant: +row.solde.toFixed(2), mode: 'virement', notes: '' })
-    setPaiModal(true)
-  }
+  const openPaiModal = (row) => setPaiRow(row)
 
-  const submitPaiement = async (values) => {
-    setPaiSubmitting(true)
-    try {
-      await api.post(`/factures/${paiRow.facture_id}/paiements`, {
-        date:    values.date.format('YYYY-MM-DD'),
-        montant: values.montant,
-        mode:    values.mode,
-        notes:   values.notes || null,
-      })
-      message.success('Paiement enregistré')
-      setPaiModal(false)
-      paiForm.resetFields()
-      await load()
-      refreshImpayes()
-    } catch (e) {
-      message.error(e.response?.data?.detail || 'Erreur')
-    } finally {
-      setPaiSubmitting(false)
-    }
-  }
+  // ?facture=<id> : ouvre directement la fenêtre de paiement de cette facture
+  useActionUrl({
+    pret: charge,
+    onParams: (params) => {
+      const id = versEntier(params.facture)
+      if (!id) return
+      const row = data.find(r => r.facture_id === id)
+      if (row) {
+        const s = statutPaiement(row)
+        setActiveTab(s === 'soldee' ? 'payees' : s === 'partiel' ? 'partiels' : 'soldes')
+        if (row.solde > 0.01) openPaiModal(row)
+        else message.info(`La facture ${row.facture_numero} est déjà entièrement réglée`)
+      } else {
+        // Facture absente du suivi (annulée ou inexistante) : rien à encaisser
+        message.warning('Facture introuvable ou annulée : aucun paiement ne peut être enregistré')
+      }
+    },
+  })
 
-  const genererFactureBL = async (bl) => {
-    try {
-      await api.post('/factures', { bon_livraison_id: bl.id })
-      message.success('Facture générée — BL #' + bl.id)
-      await load()
-      refreshImpayes()
-    } catch (e) {
-      message.error(e.response?.data?.detail || 'Erreur')
-    }
-  }
+  const ouvrirBL = (id) => navigate(`/bons-livraison?ouvrir=${id}`)
+  const ouvrirFacture = (id) => navigate(`/factures?ouvrir=${id}`)
 
-  const openEncBlModal = (bl) => {
-    setEncBlSelected(bl)
-    encBlForm.setFieldsValue({ date: dayjs(), mode: 'espèces' })
-    setEncBlModal(true)
-  }
-
-  const submitEncBl = async (values) => {
-    setEncBlSubmitting(true)
-    try {
-      await api.put(`/bons-livraison/${encBlSelected.id}/encaisser`, {
-        mode_encaissement: values.mode,
-        date_encaissement: values.date.format('YYYY-MM-DD'),
-      })
-      message.success('BL #' + encBlSelected.id + ' marqué comme réglé')
-      setEncBlModal(false)
-      encBlForm.resetFields()
-      await load()
-      refreshImpayes()
-    } catch (e) {
-      message.error(e.response?.data?.detail || 'Erreur')
-    } finally {
-      setEncBlSubmitting(false)
-    }
-  }
+  const basculerDetail = (key) =>
+    setExpanded(k => (k.includes(key) ? k.filter(x => x !== key) : [...k, key]))
 
   const deletePaiement = async (paiId) => {
     try {
@@ -300,20 +267,20 @@ export default function SuiviPaiements() {
       render: (_, r) => <StatutTag row={r} />,
     },
     {
-      title: '',
+      title: 'Actions',
       key: 'actions',
-      width: 60,
-      render: (_, r) => r.solde > 0.01 ? (
-        <Tooltip title="Enregistrer un paiement">
-          <Button
-            size="small"
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => openPaiModal(r)}
-            style={{ background: '#059669', borderColor: '#059669' }}
-          />
-        </Tooltip>
-      ) : null,
+      width: 260,
+      render: (_, r) => (
+        <RowActions
+          principales={[
+            r.solde > 0.01 && {
+              key: 'encaisser', label: 'Encaisser', icon: <CreditCardOutlined />, primary: true,
+              onClick: () => openPaiModal(r),
+            },
+            { key: 'facture', label: 'Voir la facture', icon: <FileTextOutlined />, onClick: () => ouvrirFacture(r.facture_id) },
+          ]}
+        />
+      ),
     },
   ]
 
@@ -335,11 +302,20 @@ export default function SuiviPaiements() {
           { title: 'Note', dataIndex: 'notes', render: v => v || <Text type="secondary">—</Text> },
           {
             title: '',
-            width: 50,
+            width: 150,
             render: (_, p) => (
-              <Popconfirm title="Supprimer ce paiement ?" onConfirm={() => deletePaiement(p.id)} okText="Oui" cancelText="Non">
-                <Button size="small" danger icon={<DeleteOutlined />} />
-              </Popconfirm>
+              <RowActions
+                size="small"
+                principales={[{
+                  key: 'supprimer', label: 'Supprimer', icon: <DeleteOutlined />, danger: true,
+                  onClick: () => deletePaiement(p.id),
+                  confirm: {
+                    titre: `Supprimer ce paiement de ${fmt(p.montant)} MAD ?`,
+                    texte: `Le reste à payer de la facture ${r.facture_numero} augmentera de ce montant.`,
+                    okText: 'Oui, supprimer',
+                  },
+                }]}
+              />
             ),
           },
         ]}
@@ -373,26 +349,15 @@ export default function SuiviPaiements() {
       render: (_, r) => <Text strong style={{ color: '#f59e0b' }}>{fmt(totalBL(r))} MAD</Text>,
     },
     {
+      // Facturer / régler se font depuis le BL (une seule page pour ces actions)
       title: 'Actions',
       key: 'actions',
-      width: 220,
+      width: 170,
       render: (_, r) => (
-        <Space size={6}>
-          <Tooltip title="Générer la facture">
-            <Button size="small" icon={<FileDoneOutlined />}
-              onClick={() => genererFactureBL(r)}
-              style={{ color: '#10b981', borderColor: '#10b981' }}>
-              Facturer
-            </Button>
-          </Tooltip>
-          <Tooltip title="Régler sans facture">
-            <Button size="small" icon={<CreditCardOutlined />}
-              onClick={() => openEncBlModal(r)}
-              style={{ color: '#64748b', borderColor: '#cbd5e1' }}>
-              Régler
-            </Button>
-          </Tooltip>
-        </Space>
+        <RowActions principales={[{
+          key: 'ouvrir', label: 'Ouvrir le BL', icon: <FolderOpenOutlined />, primary: true,
+          onClick: () => ouvrirBL(r.id),
+        }]} />
       ),
     },
   ]
@@ -434,6 +399,17 @@ export default function SuiviPaiements() {
       width: 160,
       render: () => <Tag color="success" icon={<CheckCircleOutlined />}>Réglé (sans facture)</Tag>,
     },
+    {
+      title: 'Actions',
+      key: 'actions',
+      width: 170,
+      render: (_, r) => (
+        <RowActions principales={[{
+          key: 'ouvrir', label: 'Ouvrir le BL', icon: <FolderOpenOutlined />,
+          onClick: () => ouvrirBL(r.id),
+        }]} />
+      ),
+    },
   ]
 
   const tabItems = [
@@ -444,7 +420,7 @@ export default function SuiviPaiements() {
           <ClockCircleOutlined style={{ marginRight: 5 }} />
           BL non réglés
           {blsEnAttenteFiltres.length > 0 && (
-            <span style={{ marginLeft: 6, background: '#f59e0b', color: '#fff', borderRadius: 10, fontSize: 11, fontWeight: 700, padding: '1px 7px' }}>
+            <span style={{ marginLeft: 6, background: '#f59e0b', color: '#fff', borderRadius: 10, fontSize: 12, fontWeight: 700, padding: '1px 7px' }}>
               {blsEnAttenteFiltres.length}
             </span>
           )}
@@ -458,7 +434,7 @@ export default function SuiviPaiements() {
           <ExclamationCircleOutlined style={{ marginRight: 5 }} />
           Soldes Restants
           {soldesRestants.length > 0 && (
-            <span style={{ marginLeft: 6, background: '#ef4444', color: '#fff', borderRadius: 10, fontSize: 11, fontWeight: 700, padding: '1px 7px' }}>
+            <span style={{ marginLeft: 6, background: '#ef4444', color: '#fff', borderRadius: 10, fontSize: 12, fontWeight: 700, padding: '1px 7px' }}>
               {soldesRestants.length}
             </span>
           )}
@@ -472,7 +448,7 @@ export default function SuiviPaiements() {
           <PieChartOutlined style={{ marginRight: 5 }} />
           Paiements Partiels
           {paiementsPartiels.length > 0 && (
-            <span style={{ marginLeft: 6, background: '#3b82f6', color: '#fff', borderRadius: 10, fontSize: 11, fontWeight: 700, padding: '1px 7px' }}>
+            <span style={{ marginLeft: 6, background: '#3b82f6', color: '#fff', borderRadius: 10, fontSize: 12, fontWeight: 700, padding: '1px 7px' }}>
               {paiementsPartiels.length}
             </span>
           )}
@@ -486,7 +462,7 @@ export default function SuiviPaiements() {
           <CheckCircleOutlined style={{ marginRight: 5 }} />
           Factures Payées
           {facturesPayees.length > 0 && (
-            <span style={{ marginLeft: 6, background: '#10b981', color: '#fff', borderRadius: 10, fontSize: 11, fontWeight: 700, padding: '1px 7px' }}>
+            <span style={{ marginLeft: 6, background: '#10b981', color: '#fff', borderRadius: 10, fontSize: 12, fontWeight: 700, padding: '1px 7px' }}>
               {facturesPayees.length}
             </span>
           )}
@@ -500,7 +476,7 @@ export default function SuiviPaiements() {
           <WalletOutlined style={{ marginRight: 5 }} />
           Règlements directs
           {encaissesFiltres.length > 0 && (
-            <span style={{ marginLeft: 6, background: '#8b5cf6', color: '#fff', borderRadius: 10, fontSize: 11, fontWeight: 700, padding: '1px 7px' }}>
+            <span style={{ marginLeft: 6, background: '#8b5cf6', color: '#fff', borderRadius: 10, fontSize: 12, fontWeight: 700, padding: '1px 7px' }}>
               {encaissesFiltres.length}
             </span>
           )}
@@ -511,9 +487,10 @@ export default function SuiviPaiements() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-        <Title level={4} style={{ margin: 0, color: '#1e293b' }}>Suivi Paiements</Title>
-      </div>
+      <PageEnTete
+        titre="Encaissements"
+        sousTitre="Paiements des factures et BL livrés à régler"
+      />
 
       {/* KPIs */}
       <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
@@ -603,6 +580,7 @@ export default function SuiviPaiements() {
             dataSource={blsEnAttenteFiltres}
             rowKey="id"
             loading={loading}
+            onRow={r => ({ onClick: () => ouvrirBL(r.id), style: { cursor: 'pointer' } })}
             pagination={{ pageSize: 15, showTotal: t => `${t} BL en attente`, showSizeChanger: false }}
             locale={{ emptyText: 'Aucun BL livré sans règlement' }}
           />
@@ -612,6 +590,7 @@ export default function SuiviPaiements() {
             dataSource={encaissesFiltres}
             rowKey="id"
             loading={loading}
+            onRow={r => ({ onClick: () => ouvrirBL(r.id), style: { cursor: 'pointer' } })}
             pagination={{ pageSize: 15, showTotal: t => `${t} règlement(s)`, showSizeChanger: false }}
             locale={{ emptyText: 'Aucun règlement direct enregistré' }}
           />
@@ -623,91 +602,23 @@ export default function SuiviPaiements() {
             loading={loading}
             pagination={{ pageSize: 15, showTotal: t => `${t} facture(s)`, showSizeChanger: false }}
             locale={{ emptyText: 'Aucune facture dans cette catégorie' }}
+            // Cliquer sur la ligne déplie l'historique des paiements de la facture
+            onRow={r => ({ onClick: () => basculerDetail(r.facture_id), style: { cursor: 'pointer' } })}
             expandable={{
               expandedRowRender,
-              rowExpandable: r => r.paiements?.length > 0 || r.montant_paye > 0,
+              expandedRowKeys: expanded,
+              onExpand: (_, r) => basculerDetail(r.facture_id),
             }}
           />
         )}
       </div>
 
-      {/* Modal régler BL sans facture */}
-      <Modal
-        title={
-          <Space>
-            <CreditCardOutlined style={{ color: '#64748b' }} />
-            Régler sans facture — BL #{encBlSelected?.id}
-          </Space>
-        }
-        open={encBlModal}
-        onCancel={() => setEncBlModal(false)}
-        onOk={() => encBlForm.submit()}
-        okText="Confirmer le règlement"
-        cancelText="Annuler"
-        confirmLoading={encBlSubmitting}
-        width={420}
-      >
-        {encBlSelected && (
-          <div style={{ background: '#f8fafc', borderRadius: 8, padding: '8px 14px', marginBottom: 16 }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              Montant total : <Text strong>{fmt(totalBL(encBlSelected))} MAD</Text>
-            </Text>
-            <br />
-            <Text type="secondary" style={{ fontSize: 11, fontStyle: 'italic' }}>
-              Aucune facture ne sera créée. Le BL passera en "Réglé direct".
-            </Text>
-          </div>
-        )}
-        <Form form={encBlForm} layout="vertical" onFinish={submitEncBl}>
-          <Form.Item name="date" label="Date du règlement" rules={[{ required: true, message: 'Date requise' }]}>
-            <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
-          </Form.Item>
-          <Form.Item name="mode" label="Mode de paiement" rules={[{ required: true, message: 'Mode requis' }]}>
-            <Select options={MODE_OPTIONS} />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      {/* Modal enregistrer paiement */}
-      <Modal
-        title={
-          <span>
-            <CheckCircleOutlined style={{ color: '#059669', marginRight: 8 }} />
-            Enregistrer un paiement — {paiRow?.facture_numero}
-          </span>
-        }
-        open={paiModal}
-        onCancel={() => setPaiModal(false)}
-        onOk={() => paiForm.submit()}
-        okText="Enregistrer"
-        okButtonProps={{ style: { background: '#059669', borderColor: '#059669' } }}
-        cancelText="Annuler"
-        confirmLoading={paiSubmitting}
-        width={440}
-      >
-        {paiRow && (
-          <div style={{ background: '#f8fafc', borderRadius: 8, padding: '10px 14px', marginBottom: 16 }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              Solde restant : <Text strong style={{ color: '#ef4444' }}>{fmt(paiRow.solde)} MAD TTC</Text>
-              {' · '}Total : <Text strong>{fmt(paiRow.montant_ttc)} MAD TTC</Text>
-            </Text>
-          </div>
-        )}
-        <Form form={paiForm} layout="vertical" onFinish={submitPaiement}>
-          <Form.Item name="date" label="Date du paiement" rules={[{ required: true }]}>
-            <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
-          </Form.Item>
-          <Form.Item name="mode" label="Mode de paiement" rules={[{ required: true }]}>
-            <Select options={MODE_OPTIONS} />
-          </Form.Item>
-          <Form.Item name="montant" label="Montant TTC" rules={[{ required: true }, { type: 'number', min: 0.01 }]}>
-            <InputNumber style={{ width: '100%' }} min={0.01} step={0.01} precision={2} addonAfter="MAD" />
-          </Form.Item>
-          <Form.Item name="notes" label="Note (optionnelle)">
-            <Input.TextArea rows={2} placeholder="Référence virement, n° chèque…" />
-          </Form.Item>
-        </Form>
-      </Modal>
+      <PaiementModal
+        open={!!paiRow}
+        facture={paiRow}
+        onClose={() => setPaiRow(null)}
+        onSaved={() => { load() }}
+      />
     </div>
   )
 }
