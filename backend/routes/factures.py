@@ -96,6 +96,7 @@ def get_impayes(db: Session = Depends(get_db), _: Utilisateur = Depends(get_curr
             total_avoirs_ttc=m.avoirs_ttc,
             montant_paye=m.paye,
             solde=m.solde,
+            type_facture=f.type_facture,
         ))
     return sorted(result, key=lambda x: x.jours_retard, reverse=True)
 

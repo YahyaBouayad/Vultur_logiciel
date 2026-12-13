@@ -49,6 +49,7 @@ export const DEFAULT_SETTINGS = {
   officineLogo: null,
   officinePharmacien: '', officineIce: '', officineRib: '',
   tvaHulio: 0,
+  retenueHulio: 0,
   prefixeFactureHulio: 'HUL',
   compteurFactureHulio: 1,
 }
@@ -110,6 +111,7 @@ function fromApi(data) {
     officineIce:          data.officine_ice          ?? '',
     officineRib:          data.officine_rib          ?? '',
     tvaHulio:             data.tva_hulio             ?? 0,
+    retenueHulio:         data.retenue_hulio         ?? 0,
     prefixeFactureHulio:  data.prefixe_facture_hulio  ?? 'HUL',
     compteurFactureHulio: data.compteur_facture_hulio ?? 1,
   }
@@ -146,6 +148,7 @@ const CAMEL_TO_SNAKE = {
   officineIce:          'officine_ice',
   officineRib:          'officine_rib',
   tvaHulio:             'tva_hulio',
+  retenueHulio:         'retenue_hulio',
   prefixeFactureHulio:  'prefixe_facture_hulio',
   compteurFactureHulio: 'compteur_facture_hulio',
   rib1:       'rib_1',

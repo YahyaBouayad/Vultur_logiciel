@@ -153,7 +153,9 @@ export default function SuiviPaiements() {
   }, [encaisses, search, filterClient, clients])
 
   // KPIs — toujours calculés sur les données non filtrées (vue globale)
-  const totalEncaisseFactures = useMemo(() => data.reduce((s, r) => s + r.montant_paye, 0), [data])
+  // Encaissé = réglé − retenues Hulio (part prélevée, jamais reçue)
+  const totalRetenues         = useMemo(() => data.reduce((s, r) => s + (r.total_retenues || 0), 0), [data])
+  const totalEncaisseFactures = useMemo(() => data.reduce((s, r) => s + r.montant_paye - (r.total_retenues || 0), 0), [data])
   const totalEncaisseDirects  = useMemo(() => encaisses.reduce((s, r) => s + r.montant, 0), [encaisses])
   const totalEncaisse  = totalEncaisseFactures + totalEncaisseDirects
   const resteRecouvrer = useMemo(() => allSoldesRestants.reduce((s, r) => s + r.solde, 0), [allSoldesRestants])
@@ -239,10 +241,13 @@ export default function SuiviPaiements() {
       dataIndex: 'montant_paye',
       width: 140,
       align: 'right',
-      render: v => (
-        <Text strong style={{ color: v > 0 ? TONS_STATUT.succes.couleur : COULEURS.texteSecond }}>
-          {fmt(v)} MAD
-        </Text>
+      render: (v, r) => (
+        <>
+          <Text strong style={{ color: v > 0 ? TONS_STATUT.succes.couleur : COULEURS.texteSecond }}>
+            {fmt(v)} MAD
+          </Text>
+          {r.total_retenues > 0 && <div><Text type="secondary" style={{ fontSize: 13 }}>dont retenue {fmt(r.total_retenues)}</Text></div>}
+        </>
       ),
     },
     {
@@ -314,6 +319,12 @@ export default function SuiviPaiements() {
           { title: 'Date', dataIndex: 'date', width: 120, render: v => new Date(v).toLocaleDateString('fr-FR') },
           { title: 'Mode', dataIndex: 'mode', width: 160, render: v => <Tag color={MODE_COLOR[v] || 'default'}>{v}</Tag> },
           { title: 'Montant', dataIndex: 'montant', width: 140, align: 'right', render: v => <Text strong style={{ color: TONS_STATUT.succes.couleur }}>{fmt(v)} MAD</Text> },
+          ...(r.total_retenues > 0 ? [{
+            title: 'Retenue', dataIndex: 'retenue', width: 200, align: 'right',
+            render: (v, p) => v > 0
+              ? <Text>− {fmt(v)} MAD{p.taux_retenue ? ` (${p.taux_retenue} %)` : ''}<br /><Text type="secondary">encaissé {fmt(p.montant - v)} MAD</Text></Text>
+              : <Text type="secondary">—</Text>,
+          }] : []),
           { title: 'Note', dataIndex: 'notes', render: v => v || <Text type="secondary">—</Text> },
           {
             title: '',
@@ -521,6 +532,7 @@ export default function SuiviPaiements() {
             <Text type="secondary" style={{ fontSize: 15 }}>
               {allFacturesPayees.length} facture{allFacturesPayees.length !== 1 ? 's' : ''} soldée{allFacturesPayees.length !== 1 ? 's' : ''}
               {totalEncaisseDirects > 0 && ` · dont ${fmt(totalEncaisseDirects)} MAD direct`}
+              {totalRetenues > 0.009 && ` · retenues Hulio : ${fmt(totalRetenues)} MAD`}
             </Text>
           </Card>
         </Col>

@@ -419,7 +419,7 @@ export default function Factures() {
   const ouvrirPaiement = (facture, solde) => {
     setPaiFenetre({
       open: true,
-      facture: { id: facture.id, numero: facture.numero, montant_ttc: facture.montant_ttc, solde },
+      facture: { id: facture.id, numero: facture.numero, montant_ttc: facture.montant_ttc, solde, type_facture: facture.type_facture },
     })
   }
   const ouvrirAvoir = (facture) => setAvoirFenetre({ open: true, facture: { id: facture.id, numero: facture.numero } })
@@ -809,6 +809,7 @@ export default function Factures() {
       content: (
         <div>
           <div style={{ fontWeight: 700 }}>Paiement de {fmt(p.montant)} MAD reçu</div>
+          {p.retenue > 0 && sousTexte(`Dont retenue${p.taux_retenue ? ` de ${p.taux_retenue} %` : ''} : ${fmt(p.retenue)} MAD — réellement encaissé : ${fmt(p.montant - p.retenue)} MAD`)}
           {sousTexte(
             `${fmtDate(p.date)} · `
             + ({ espèces: 'Espèces', virement: 'Virement', chèque: 'Chèque', carte: 'Carte bancaire' }[p.mode] || p.mode)

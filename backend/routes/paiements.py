@@ -8,7 +8,7 @@ from models.paiement import Paiement
 from models.utilisateur import Utilisateur
 from schemas.paiement import PaiementCreate, PaiementOut, SuiviFactureOut
 from security import get_current_user
-from utils.calculs import TOLERANCE, montants_facture, recalculer_statut, taux_tva_global
+from utils.calculs import TOLERANCE, arrondi, montants_facture, recalculer_statut, taux_tva_global
 
 router = APIRouter(tags=["Paiements"])
 
@@ -46,6 +46,7 @@ def _build_suivi(facture, taux_tva: float) -> SuiviFactureOut:
         total_avoirs_ttc=m.avoirs_ttc,
         taux_tva=m.taux_tva,
         montant_paye=montant_paye,
+        total_retenues=arrondi(sum(float(p.retenue or 0) for p in facture.paiements)),
         solde=solde,
         paiements=[PaiementOut.model_validate(p) for p in facture.paiements],
         type_facture=facture.type_facture,
@@ -96,12 +97,24 @@ def create_paiement(facture_id: int, data: PaiementCreate, db: Session = Depends
     if montant > m.solde + TOLERANCE:
         raise HTTPException(status_code=400, detail=f"Montant ({montant:.2f}) supérieur au solde restant TTC ({m.solde:.2f})")
 
+    # Retenue Hulio : le montant imputé solde la facture, mais seule la part
+    # montant × (1 − taux/100) est réellement encaissée
+    taux_retenue = float(data.taux_retenue or 0)
+    if taux_retenue:
+        if facture.type_facture != "hulio":
+            raise HTTPException(status_code=400, detail="La retenue n'est possible que sur une facture Hulio")
+        if not 0 < taux_retenue < 100:
+            raise HTTPException(status_code=400, detail="Le pourcentage retenu doit être compris entre 0 et 100")
+    retenue = arrondi(montant * taux_retenue / 100)
+
     paiement = Paiement(
         facture_id=facture_id,
         date=data.date,
         montant=data.montant,
         mode=data.mode,
         notes=data.notes,
+        retenue=retenue,
+        taux_retenue=taux_retenue or None,
     )
     db.add(paiement)
 

@@ -281,7 +281,7 @@ export default function Clients() {
       <TiersPage config={config} />
       <PaiementModal
         open={!!paiement}
-        facture={paiement && { id: paiement.id, numero: paiement.numero, solde: paiement.solde, montant_ttc: paiement.montant_ttc }}
+        facture={paiement && { id: paiement.id, numero: paiement.numero, solde: paiement.solde, montant_ttc: paiement.montant_ttc, type_facture: paiement.type_facture }}
         onClose={() => setPaiement(null)}
         onSaved={() => setImpVersion(v => v + 1)}
       />

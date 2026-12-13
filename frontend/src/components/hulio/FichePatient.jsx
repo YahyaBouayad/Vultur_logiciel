@@ -229,7 +229,10 @@ export default function FichePatient({
         return (
           <div>
             {s.paiements.map(p => (
-              <div key={p.id}><Text>{fmt(p.date)} · {MODES_PAIEMENT[p.mode] || p.mode} · {dh(p.montant)}</Text></div>
+              <div key={p.id}>
+                <Text>{fmt(p.date)} · {MODES_PAIEMENT[p.mode] || p.mode} · {dh(p.montant)}</Text>
+                {p.retenue > 0 && <div><Text type="secondary">dont retenue {p.taux_retenue ? `${p.taux_retenue} % ` : ''}: {dh(p.retenue)} — encaissé {dh(p.montant - p.retenue)}</Text></div>}
+              </div>
             ))}
             {s.total_avoirs_ttc > 0.01 && <div><Text type="secondary">Avoirs : − {dh(s.total_avoirs_ttc)}</Text></div>}
             {s.solde > 0.01
@@ -266,7 +269,7 @@ export default function FichePatient({
             principales={encaissable
               ? [{
                 key: 'encaisser', label: 'Encaisser', icon: <CreditCardOutlined />, primary: true,
-                onClick: () => ouvrirPaiement({ id: f.id, numero: f.numero, solde: s.solde, montant_ttc: s.montant_brut_ttc ?? s.montant_ttc }),
+                onClick: () => ouvrirPaiement({ id: f.id, numero: f.numero, solde: s.solde, montant_ttc: s.montant_brut_ttc ?? s.montant_ttc, type_facture: 'hulio' }),
               }, pdfAnam]
               : [pdfAnam, pdfSimple]}
             autres={[
@@ -367,7 +370,7 @@ export default function FichePatient({
                       onClick={() => {
                         const f = aEncaisser[0]
                         const s = suivi[f.id]
-                        ouvrirPaiement({ id: f.id, numero: f.numero, solde: s.solde, montant_ttc: s.montant_brut_ttc ?? s.montant_ttc })
+                        ouvrirPaiement({ id: f.id, numero: f.numero, solde: s.solde, montant_ttc: s.montant_brut_ttc ?? s.montant_ttc, type_facture: 'hulio' })
                       }}>
                       Encaisser{aEncaisser.length > 1 ? ` ${aEncaisser[0].numero}` : ''}
                     </Button>

@@ -898,7 +898,7 @@ const CHAMPS_OFFICINE = [
   'officineNom', 'officineAdresse', 'officineVille', 'officineTelephone', 'officineFax',
   'officineInpe', 'officinePatente', 'officineRc', 'officineIf', 'officineCnss',
   'officinePharmacien', 'officineIce', 'officineRib',
-  'tvaHulio', 'prefixeFactureHulio', 'compteurFactureHulio',
+  'tvaHulio', 'retenueHulio', 'prefixeFactureHulio', 'compteurFactureHulio',
 ]
 
 // Logo affiché en en-tête des factures Hulio (enregistré dès l'import, comme le logo société)
@@ -1050,6 +1050,12 @@ function OngletOfficine({ settings, saveSettings }) {
           <Form.Item name="tvaHulio" label="TVA sur les médicaments (%)"
             tooltip="Le PPM est un prix TTC. Ce taux sert à calculer le HT et la TVA collectée en comptabilité. À valider avec votre comptable.">
             <InputNumber min={0} max={100} style={{ width: '100%' }} suffix="%" />
+          </Form.Item>
+        </Col>
+        <Col span={8}>
+          <Form.Item name="retenueHulio" label="Retenue à l'encaissement (%)"
+            tooltip="Pourcentage de la facture Hulio prélevé avant de vous être versé. Il est proposé à chaque encaissement d'une facture Hulio (modifiable). 0 = aucune retenue.">
+            <InputNumber min={0} max={99.99} step={0.5} style={{ width: '100%' }} suffix="%" />
           </Form.Item>
         </Col>
       </Row>

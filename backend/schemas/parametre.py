@@ -63,6 +63,7 @@ class ParametreOut(BaseModel):
     officine_rib: Optional[str] = None
     officine_logo: Optional[str] = None
     tva_hulio: float = 0.0
+    retenue_hulio: float = 0.0
     prefixe_facture_hulio: str = 'HUL'
     compteur_facture_hulio: int = 1
 
@@ -130,6 +131,7 @@ class ParametreUpdate(BaseModel):
     officine_rib: Optional[str] = None
     officine_logo: Optional[str] = None
     tva_hulio: Optional[float] = None
+    retenue_hulio: Optional[float] = None
     prefixe_facture_hulio: Optional[str] = None
     compteur_facture_hulio: Optional[int] = None
 
@@ -138,4 +140,11 @@ class ParametreUpdate(BaseModel):
     def positif(cls, v):
         if v is not None and v < 1:
             raise ValueError('Le compteur doit être supérieur ou égal à 1')
+        return v
+
+    @field_validator('retenue_hulio')
+    @classmethod
+    def pourcentage_retenue(cls, v):
+        if v is not None and not 0 <= v < 100:
+            raise ValueError('Le pourcentage retenu doit être compris entre 0 et 100')
         return v

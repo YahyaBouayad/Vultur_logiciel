@@ -79,6 +79,7 @@ class ImpayeOut(BaseModel):
     total_avoirs_ttc: float = 0.0
     montant_paye: float = 0.0
     solde: float = 0.0               # reste dû TTC = TTC − avoirs TTC − paiements
+    type_facture: str = "standard"
 
     class Config:
         from_attributes = True

@@ -169,6 +169,10 @@ def run_migrations(engine):
             _conn.execute(text(f"ALTER TABLE parametres ADD COLUMN IF NOT EXISTS officine_{_col} VARCHAR"))
         _conn.execute(text("ALTER TABLE parametres ADD COLUMN IF NOT EXISTS officine_logo TEXT"))
         _conn.execute(text("ALTER TABLE parametres ADD COLUMN IF NOT EXISTS tva_hulio NUMERIC(5,2) NOT NULL DEFAULT 0"))
+        # Retenue Hulio à l'encaissement (% prélevé, non encaissé) : défaut + trace par paiement
+        _conn.execute(text("ALTER TABLE parametres ADD COLUMN IF NOT EXISTS retenue_hulio NUMERIC(5,2) NOT NULL DEFAULT 0"))
+        _conn.execute(text("ALTER TABLE paiements ADD COLUMN IF NOT EXISTS retenue NUMERIC(12,2) NOT NULL DEFAULT 0"))
+        _conn.execute(text("ALTER TABLE paiements ADD COLUMN IF NOT EXISTS taux_retenue NUMERIC(5,2)"))
         _conn.execute(text("ALTER TABLE parametres ADD COLUMN IF NOT EXISTS prefixe_facture_hulio VARCHAR NOT NULL DEFAULT 'HUL'"))
         _conn.execute(text("ALTER TABLE parametres ADD COLUMN IF NOT EXISTS compteur_facture_hulio INTEGER NOT NULL DEFAULT 1"))
         # Avoirs : choix de saisie HT/TTC (montant_ht reste stocké en HT) + compteur de numérotation verrouillé

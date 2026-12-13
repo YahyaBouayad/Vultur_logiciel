@@ -4,6 +4,7 @@ import { CreditCardOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../api/axios'
 import { useImpayes } from '../context/ImpayesContext'
+import { useSettings } from '../context/SettingsContext'
 import { COULEURS, POLICE_TITRE } from '../theme'
 
 const { Text } = Typography
@@ -13,8 +14,12 @@ const { Text } = Typography
 // { date, montant, mode, notes }, prérempli avec le solde TTC ; le serveur reste seul juge
 // du plafond (il refuse un montant supérieur au solde restant).
 //
+// Facture Hulio : un % peut être retenu à l'encaissement (prélevé avant versement). Le montant
+// saisi solde la facture ; seule la part montant × (1 − %/100) est réellement encaissée.
+// Le % proposé vient de Paramètres > Officine (retenueHulio) et reste modifiable.
+//
 // Props : { open, facture, onClose, onSaved }
-//   facture : { id, numero, solde, montant_ttc } — les lignes de /suivi-paiements
+//   facture : { id, numero, solde, montant_ttc, type_facture } — les lignes de /suivi-paiements
 //             ({ facture_id, facture_numero, … }) sont aussi acceptées.
 //   onSaved(paiementCree, facture) est appelé après l'enregistrement (la page recharge ses données).
 
@@ -37,11 +42,12 @@ async function chargerSolde(id) {
     api.get(`/factures/${id}/avoirs`),
     api.get(`/factures/${id}/paiements`),
   ])
-  if (f.data.statut === 'payée') return { solde: 0, montant_ttc: f.data.montant_ttc }
+  const type_facture = f.data.type_facture
+  if (f.data.statut === 'payée') return { solde: 0, montant_ttc: f.data.montant_ttc, type_facture }
   const avoirsTTC = arrondi(av.data.reduce((s, a) => s + Number(a.montant_ttc || 0), 0))
   const net  = Math.max(0, arrondi((f.data.montant_ttc || 0) - avoirsTTC))
   const paye = arrondi(pa.data.reduce((s, p) => s + Number(p.montant), 0))
-  return { solde: Math.max(0, arrondi(net - paye)), montant_ttc: f.data.montant_ttc }
+  return { solde: Math.max(0, arrondi(net - paye)), montant_ttc: f.data.montant_ttc, type_facture }
 }
 
 export default function PaiementModal({ open, facture, onClose, onSaved }) {
@@ -49,6 +55,7 @@ export default function PaiementModal({ open, facture, onClose, onSaved }) {
   const [submitting, setSubmitting] = useState(false)
   const [charge, setCharge] = useState(null) // { id, solde, montant_ttc } lu depuis l'API
   const { refresh: refreshImpayes } = useImpayes()
+  const { settings } = useSettings()
 
   const id     = facture?.id ?? facture?.facture_id
   const numero = facture?.numero ?? facture?.facture_numero
@@ -64,6 +71,8 @@ export default function PaiementModal({ open, facture, onClose, onSaved }) {
     return charge && charge.id === id ? charge : null
   }, [soldeFourni, ttcFourni, charge, id])
   const chargement = aCharger && !montants
+  const estHulio = (facture?.type_facture ?? montants?.type_facture) === 'hulio'
+  const retenueProposee = Number(settings?.retenueHulio) || 0
 
   useEffect(() => {
     if (!aCharger) return
@@ -77,8 +86,11 @@ export default function PaiementModal({ open, facture, onClose, onSaved }) {
   // Préremplissage dès que le solde est connu
   useEffect(() => {
     if (!open || !montants) return
-    form.setFieldsValue({ date: dayjs(), mode: 'virement', montant: +Number(montants.solde).toFixed(2), notes: '' })
-  }, [open, montants, form])
+    form.setFieldsValue({
+      date: dayjs(), mode: 'virement', montant: +Number(montants.solde).toFixed(2), notes: '',
+      taux_retenue: estHulio ? retenueProposee : 0,
+    })
+  }, [open, montants, form, estHulio, retenueProposee])
 
   const fermer = () => {
     if (submitting) return
@@ -95,9 +107,12 @@ export default function PaiementModal({ open, facture, onClose, onSaved }) {
         montant: values.montant,
         mode:    values.mode,
         notes:   values.notes || null,
+        ...(estHulio && values.taux_retenue > 0 ? { taux_retenue: values.taux_retenue } : {}),
       })
       const solde = Number(montants?.solde ?? 0)
       const reste = arrondi(solde - Number(values.montant))
+      const retenue = Number(r.data.retenue) || 0
+      if (retenue > 0) message.info(`Retenue de ${fmt(retenue)} MAD : montant réellement encaissé ${fmt(Number(values.montant) - retenue)} MAD`)
       message.success(reste <= 0.01
         ? `Paiement de ${fmt(values.montant)} MAD enregistré — la facture${numero ? ` ${numero}` : ''} est entièrement réglée`
         : `Paiement de ${fmt(values.montant)} MAD enregistré${numero ? ` pour la facture ${numero}` : ''} — reste à payer : ${fmt(reste)} MAD`)
@@ -162,7 +177,7 @@ export default function PaiementModal({ open, facture, onClose, onSaved }) {
             return (
               <Form.Item
                 name="montant"
-                label={<Text strong style={{ fontSize: 16 }}>Montant reçu (TTC)</Text>}
+                label={<Text strong style={{ fontSize: 16 }}>{estHulio ? 'Montant réglé sur la facture (TTC)' : 'Montant reçu (TTC)'}</Text>}
                 rules={[{ required: true, message: 'Montant requis' }, { type: 'number', min: 0.01, message: 'Montant invalide' }]}
                 extra={depasse
                   ? <Text type="danger">Ce montant dépasse le reste à payer ({fmt(montants.solde)} MAD) : il sera refusé.</Text>
@@ -173,6 +188,33 @@ export default function PaiementModal({ open, facture, onClose, onSaved }) {
             )
           }}
         </Form.Item>
+        {estHulio && (
+          <Form.Item noStyle shouldUpdate={(a, b) => a.montant !== b.montant || a.taux_retenue !== b.taux_retenue}>
+            {({ getFieldValue }) => {
+              const m = Number(getFieldValue('montant')) || 0
+              const taux = Number(getFieldValue('taux_retenue')) || 0
+              const retenue = arrondi(m * taux / 100)
+              return (
+                <>
+                  <Form.Item
+                    name="taux_retenue"
+                    label={<Text strong style={{ fontSize: 16 }}>Pourcentage retenu</Text>}
+                    extra="Part de la facture prélevée avant de vous être versée. Mettez 0 s'il n'y a pas de retenue."
+                    rules={[{ type: 'number', min: 0, max: 99.99, message: 'Entre 0 et 100 %' }]}
+                  >
+                    <InputNumber style={{ width: '100%', height: 52, fontSize: 18 }} min={0} max={99.99} step={0.5} precision={2} suffix="%" />
+                  </Form.Item>
+                  {taux > 0 && m > 0 && (
+                    <div style={{ background: COULEURS.bleuTeinte, border: `1px solid ${COULEURS.bleuBordure}`, borderRadius: 16, padding: '12px 18px', marginBottom: 18, fontSize: 16 }}>
+                      <div>Retenue ({fmt(taux)} %) : <Text strong style={{ fontSize: 16 }}>− {fmt(retenue)} MAD</Text></div>
+                      <div>Montant réellement encaissé : <Text strong style={{ fontSize: 18 }}>{fmt(m - retenue)} MAD</Text></div>
+                    </div>
+                  )}
+                </>
+              )
+            }}
+          </Form.Item>
+        )}
         <Form.Item name="notes" label="Note interne (optionnelle)">
           <Input.TextArea rows={2} placeholder="Référence virement, n° chèque…" />
         </Form.Item>
