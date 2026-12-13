@@ -61,14 +61,15 @@ def lancer_fabrication(
         raise HTTPException(status_code=400, detail="Le nombre de batches doit être positif")
 
     # Phase 1 : vérifier et verrouiller les stocks ingrédients
+    # Tous les ingrédients chargés et verrouillés en une requête (ordre stable : pas d'interblocage)
+    ids_ingredients = {ligne.produit_id for ligne in recette.lignes}
+    ingredients_db = {
+        p.id: p
+        for p in db.query(Produit).filter(Produit.id.in_(ids_ingredients)).order_by(Produit.id).with_for_update()
+    } if ids_ingredients else {}
     ingredients_map: dict[int, tuple[Produit, float]] = {}
     for ligne in recette.lignes:
-        ingredient = (
-            db.query(Produit)
-            .filter(Produit.id == ligne.produit_id)
-            .with_for_update()
-            .first()
-        )
+        ingredient = ingredients_db.get(ligne.produit_id)
         if not ingredient:
             raise HTTPException(status_code=404, detail=f"Ingrédient introuvable (id={ligne.produit_id})")
         needed = float(ligne.quantite) * data.nombre_batches
@@ -131,13 +132,19 @@ def lancer_fabrication(
         ))
 
     # Phase 3 : incrémenter le produit fini (quantité réelle uniquement)
+    # populate_existing : le produit fini, déjà chargé par joinedload(Recette.produit), est
+    # relu SOUS le verrou (sinon son stock d'avant le verrou serait réutilisé → mise à jour perdue)
     produit_fini = (
         db.query(Produit)
         .filter(Produit.id == recette.produit_id)
         .with_for_update()
+        .populate_existing()
         .first()
     )
     produit_fini.stock = float(produit_fini.stock) + quantite_reelle
+    # Coût de revient de l'ordre = nouveau prix d'achat du produit fini (valorisation du stock)
+    if cout_unitaire > 0:
+        produit_fini.prix_achat = cout_unitaire
     db.add(StockMouvement(
         produit_id=produit_fini.id,
         type="entrée",
@@ -159,9 +166,12 @@ def annuler_fabrication(
     db: Session = Depends(get_db),
     _: Utilisateur = Depends(get_current_user),
 ):
+    # Verrou sur l'ordre : deux annulations simultanées du même ordre sont sérialisées
+    # (la seconde ne le trouve plus → 404)
     ordre = (
         db.query(OrdreFabrication)
         .filter(OrdreFabrication.id == ordre_id)
+        .with_for_update()
         .first()
     )
     if not ordre:
@@ -173,14 +183,17 @@ def annuler_fabrication(
         .all()
     )
 
-    # Verrou + vérification + inversion en une seule passe (évite le TOCTOU)
+    # Verrou + vérification + inversion en une seule passe (évite le TOCTOU) ;
+    # produits chargés et verrouillés en une requête groupée
+    ids_mvt = {m.produit_id for m in mouvements}
+    produits_mvt = {
+        p.id: p
+        for p in db.query(Produit).filter(Produit.id.in_(ids_mvt)).order_by(Produit.id)
+        .with_for_update().populate_existing()
+    } if ids_mvt else {}
+    note_annulation = f"Annulation OF #{ordre_id}"
     for m in mouvements:
-        produit = (
-            db.query(Produit)
-            .filter(Produit.id == m.produit_id)
-            .with_for_update()
-            .first()
-        )
+        produit = produits_mvt.get(m.produit_id)
         if not produit:
             continue
         if m.type == "entrée":
@@ -198,7 +211,7 @@ def annuler_fabrication(
                 produit_id=produit.id,
                 type="sortie",
                 quantite=float(m.quantite),
-                notes=f"Annulation fabrication #{ordre_id}",
+                notes=note_annulation,
             ))
         elif m.type == "sortie":
             produit.stock = float(produit.stock) + float(m.quantite)
@@ -206,10 +219,15 @@ def annuler_fabrication(
                 produit_id=produit.id,
                 type="entrée",
                 quantite=float(m.quantite),
-                notes=f"Annulation fabrication #{ordre_id}",
+                notes=note_annulation,
             ))
 
-    # Supprimer les mouvements liés puis l'ordre
-    db.query(StockMouvement).filter(StockMouvement.ordre_fabrication_id == ordre_id).delete()
+    # Les mouvements d'origine sont CONSERVÉS (historique exact : la reconstitution du stock à
+    # une date passée en a besoin, avec les mouvements inverses ci-dessus). Ils sont seulement
+    # détachés de l'ordre, qui est supprimé (clé étrangère), et leur note signale l'annulation.
+    for m in mouvements:
+        m.ordre_fabrication_id = None
+        m.notes = f"{m.notes} ({note_annulation})" if m.notes else note_annulation
+    db.flush()
     db.delete(ordre)
     db.commit()

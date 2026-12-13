@@ -127,8 +127,10 @@ export default function Fournisseurs() {
     }
   }
 
+  // Index par id : évite une recherche linéaire par ligne de tableau
+  const produitsById = useMemo(() => new Map(produits.map(p => [p.id, p])), [produits])
   const nomProduit = (id) => {
-    const p = produits.find(p => p.id === id)
+    const p = produitsById.get(id)
     return p ? `${p.reference} — ${p.nom}` : `Produit #${id}`
   }
 

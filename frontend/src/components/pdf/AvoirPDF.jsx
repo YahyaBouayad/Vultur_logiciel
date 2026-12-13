@@ -64,9 +64,12 @@ export default function AvoirPDF({ avoir, facture, client, entreprise = {} }) {
   const E = entreprise
   const primary  = E.couleurPrimaire || '#0d2c6e'
   const devise   = E.devise || 'MAD'
-  const tauxTVA  = Number(E.tva) || 0
+  // Montants calculés par le serveur avec le taux figé de la facture d'origine
+  // (montant_ttc = montant saisi exact pour un avoir saisi en TTC)
+  const tauxTVA    = Number(avoir.taux_tva ?? facture?.taux_tva ?? E.tva) || 0
   const montantHT  = Number(avoir.montant_ht) || 0
-  const montantTTC = montantHT * (1 + tauxTVA / 100)
+  const montantTTC = avoir.montant_ttc != null ? Number(avoir.montant_ttc) : montantHT * (1 + tauxTVA / 100)
+  const montantTVA = montantTTC - montantHT
 
   const footerTxt = E.piedDePage || [E.nom, E.adresse, E.ville].filter(Boolean).join('  —  ')
 
@@ -164,7 +167,7 @@ export default function AvoirPDF({ avoir, facture, client, entreprise = {} }) {
           {tauxTVA > 0 && (
             <View style={s.detailRow}>
               <Text style={s.detailLabel}>TVA ({tauxTVA}%)</Text>
-              <Text style={s.detailValue}>{fmt(montantHT * tauxTVA / 100)} {devise}</Text>
+              <Text style={s.detailValue}>{fmt(montantTVA)} {devise}</Text>
             </View>
           )}
           <View style={[s.detailRow, { backgroundColor: '#f0fdf4' }]}>

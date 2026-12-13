@@ -1,40 +1,37 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, selectinload
 from typing import List
 from database import get_db
 from models.facture import Facture
 from models.bon_livraison import BonLivraison
 from models.paiement import Paiement
 from models.utilisateur import Utilisateur
-from models.parametre import Parametre
 from schemas.paiement import PaiementCreate, PaiementOut, SuiviFactureOut
 from security import get_current_user
+from utils.calculs import TOLERANCE, montants_facture, recalculer_statut, taux_tva_global
 
 router = APIRouter(tags=["Paiements"])
 
+# Relations nécessaires au calcul des montants (selectinload : une requête par relation,
+# sans dupliquer les lignes comme le ferait un joinedload imbriqué)
+_OPTIONS_MONTANTS = (
+    selectinload(Facture.bon_livraison).selectinload(BonLivraison.lignes),
+    selectinload(Facture.paiements),
+    selectinload(Facture.avoirs),
+)
 
-def _taux_tva(db: Session) -> float:
-    p = db.query(Parametre).filter(Parametre.id == 1).first()
-    return float(p.tva or 0) if p else 0.0
 
-
-from utils.calculs import montant_ht_facture as _montant_ht
-
-
-def _build_suivi(facture, paiements, taux_tva: float = 0.0) -> SuiviFactureOut:
-    montant_brut = _montant_ht(facture, taux_tva)
-    # Les avoirs réduisent le montant effectivement dû
-    total_avoirs = sum(float(a.montant_ht) for a in facture.avoirs) if facture.avoirs else 0.0
-    montant_ht   = max(0.0, round(montant_brut - total_avoirs, 2))
+def _build_suivi(facture, taux_tva: float) -> SuiviFactureOut:
+    m = montants_facture(facture, taux_tva)
 
     if facture.statut == "payée":
-        # Quelle que soit l'historique des paiements partiels,
+        # Quel que soit l'historique des paiements partiels,
         # une facture marquée payée est entièrement encaissée
-        montant_paye = montant_ht
+        montant_paye = m.net_ttc
         solde        = 0.0
     else:
-        montant_paye = round(sum(float(p.montant) for p in paiements), 2)
-        solde        = max(0.0, round(montant_ht - montant_paye, 2))
+        montant_paye = m.paye
+        solde        = m.solde
 
     return SuiviFactureOut(
         facture_id=facture.id,
@@ -43,65 +40,61 @@ def _build_suivi(facture, paiements, taux_tva: float = 0.0) -> SuiviFactureOut:
         date_emission=facture.date_emission,
         date_echeance=facture.date_echeance,
         statut=facture.statut,
-        montant_ht=montant_ht,
+        montant_ht=m.net_ht,
+        montant_ttc=m.net_ttc,
+        montant_brut_ttc=m.ttc,
+        total_avoirs_ttc=m.avoirs_ttc,
+        taux_tva=m.taux_tva,
         montant_paye=montant_paye,
         solde=solde,
-        paiements=[PaiementOut.model_validate(p) for p in paiements],
+        paiements=[PaiementOut.model_validate(p) for p in facture.paiements],
         type_facture=facture.type_facture,
     )
+
+
+def _facture_pour_calcul(db: Session, facture_id: int):
+    return db.query(Facture).options(*_OPTIONS_MONTANTS).filter(Facture.id == facture_id).first()
 
 
 @router.get("/suivi-paiements", response_model=List[SuiviFactureOut])
 def get_suivi(db: Session = Depends(get_db), _: Utilisateur = Depends(get_current_user)):
     factures = (
         db.query(Facture)
-        .options(
-            joinedload(Facture.bon_livraison).joinedload(BonLivraison.lignes),
-            joinedload(Facture.paiements),
-            joinedload(Facture.avoirs),
-        )
+        .options(*_OPTIONS_MONTANTS)
         .filter(Facture.statut != "annulée")
         .order_by(Facture.date_emission.desc(), Facture.id.desc())
         .all()
     )
-    tva = _taux_tva(db)
-    return [_build_suivi(f, f.paiements, tva) for f in factures]
+    tva = taux_tva_global(db)
+    return [_build_suivi(f, tva) for f in factures]
 
 
 @router.get("/factures/{facture_id}/paiements", response_model=List[PaiementOut])
 def get_paiements(facture_id: int, db: Session = Depends(get_db), _: Utilisateur = Depends(get_current_user)):
-    if not db.query(Facture).filter(Facture.id == facture_id).first():
+    if not db.query(Facture.id).filter(Facture.id == facture_id).first():
         raise HTTPException(status_code=404, detail="Facture introuvable")
     return db.query(Paiement).filter(Paiement.facture_id == facture_id).order_by(Paiement.date.asc()).all()
 
 
 @router.post("/factures/{facture_id}/paiements", response_model=PaiementOut, status_code=201)
 def create_paiement(facture_id: int, data: PaiementCreate, db: Session = Depends(get_db), _: Utilisateur = Depends(get_current_user)):
-    facture = (
-        db.query(Facture)
-        .options(
-            joinedload(Facture.bon_livraison).joinedload(BonLivraison.lignes),
-            joinedload(Facture.avoirs),
-        )
-        .filter(Facture.id == facture_id)
-        .first()
-    )
-    if not facture:
+    # Verrou sur la facture AVANT le calcul du solde (paiements / avoirs simultanés).
+    # Sur la seule colonne id : Facture.hulio (lazy="joined") ferait une jointure externe,
+    # côté nullable sur lequel PostgreSQL refuse FOR UPDATE.
+    if not db.query(Facture.id).filter(Facture.id == facture_id).with_for_update().first():
         raise HTTPException(status_code=404, detail="Facture introuvable")
+    facture = _facture_pour_calcul(db, facture_id)
     if facture.statut == "annulée":
         raise HTTPException(status_code=400, detail="Impossible d'enregistrer un paiement sur une facture annulée")
 
-    tva           = _taux_tva(db)
-    montant_brut  = _montant_ht(facture, tva)
-    total_avoirs  = sum(float(a.montant_ht) for a in facture.avoirs) if facture.avoirs else 0.0
-    montant_net   = max(0.0, montant_brut - total_avoirs)
-    deja_paye     = sum(float(p.montant) for p in db.query(Paiement).filter(Paiement.facture_id == facture_id).all())
-    solde         = max(0.0, montant_net - deja_paye)
+    tva = taux_tva_global(db)
+    m = montants_facture(facture, tva)
+    montant = float(data.montant)
 
-    if float(data.montant) <= 0:
+    if montant <= 0:
         raise HTTPException(status_code=400, detail="Le montant doit être positif")
-    if float(data.montant) > solde + 0.01:
-        raise HTTPException(status_code=400, detail=f"Montant ({float(data.montant):.2f}) supérieur au solde restant ({solde:.2f})")
+    if montant > m.solde + TOLERANCE:
+        raise HTTPException(status_code=400, detail=f"Montant ({montant:.2f}) supérieur au solde restant TTC ({m.solde:.2f})")
 
     paiement = Paiement(
         facture_id=facture_id,
@@ -112,9 +105,10 @@ def create_paiement(facture_id: int, data: PaiementCreate, db: Session = Depends
     )
     db.add(paiement)
 
-    # Marquer payée si le solde net est soldé
-    if abs(deja_paye + float(data.montant) - montant_net) < 0.01:
-        facture.statut = "payée"
+    # Marquer payée quand le montant dû TTC (net des avoirs) est soldé. Seulement depuis
+    # « émise » : une facture marquée payée à la main n'est pas rouverte par un paiement partiel.
+    if facture.statut == "émise":
+        recalculer_statut(facture, tva, paiements=list(facture.paiements) + [paiement])
 
     db.commit()
     db.refresh(paiement)
@@ -126,23 +120,9 @@ def delete_paiement(paiement_id: int, db: Session = Depends(get_db), _: Utilisat
     p = db.query(Paiement).filter(Paiement.id == paiement_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Paiement introuvable")
-    facture = (
-        db.query(Facture)
-        .options(
-            joinedload(Facture.bon_livraison).joinedload(BonLivraison.lignes),
-            joinedload(Facture.avoirs),
-        )
-        .filter(Facture.id == p.facture_id)
-        .first()
-    )
+    facture = _facture_pour_calcul(db, p.facture_id)
+    restants = [r for r in facture.paiements if r.id != p.id]
     db.delete(p)
-    db.flush()
-    tva           = _taux_tva(db)
-    remaining     = db.query(Paiement).filter(Paiement.facture_id == p.facture_id).all()
-    montant_brut  = _montant_ht(facture, tva)
-    total_avoirs  = sum(float(a.montant_ht) for a in facture.avoirs) if facture.avoirs else 0.0
-    montant_net   = max(0.0, montant_brut - total_avoirs)
-    total_reste   = sum(float(r.montant) for r in remaining)
-    if facture.statut == "payée" and total_reste < montant_net - 0.01:
-        facture.statut = "émise"
+    # La facture avait au moins ce paiement : elle redevient « émise » s'il reste un solde
+    recalculer_statut(facture, taux_tva_global(db), paiements=restants, avait_des_paiements=True)
     db.commit()

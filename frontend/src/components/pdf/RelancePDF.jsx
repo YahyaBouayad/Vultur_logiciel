@@ -56,13 +56,18 @@ const fmt = (n) => { const p = Number(n).toFixed(2).split('.'); p[0] = p[0].repl
 const niveauLabel = { '1': '1ère relance', '2': '2ème relance', '3': '3ème relance et dernière' }
 const niveauColor = { '1': '#3b82f6', '2': '#f59e0b', '3': '#dc2626' }
 
-export default function RelancePDF({ facture, client, relance, numRelance, entreprise = {} }) {
+// montantDu : reste dû TTC (TTC − avoirs TTC − paiements) ; à défaut, le TTC de la facture
+export default function RelancePDF({ facture, client, relance, numRelance, montantDu, entreprise = {} }) {
   const E = entreprise
   const primary   = E.couleurPrimaire || '#0d2c6e'
   const devise    = E.devise || 'MAD'
-  const tauxTVA   = Number(E.tva) || 0
-  const montantHT = facture.montant_ht || 0
-  const montantTTC = montantHT * (1 + tauxTVA / 100)
+  // Montants calculés par le serveur (tiennent compte de tva_incluse et du taux Hulio)
+  const tauxTVA    = Number(facture.taux_tva ?? E.tva) || 0
+  const montantHT  = Number(facture.montant_ht) || 0
+  const montantTTC = facture.montant_ttc != null ? Number(facture.montant_ttc) : montantHT * (1 + tauxTVA / 100)
+  const montantTVA = montantTTC - montantHT
+  const resteDu    = montantDu != null ? Number(montantDu) : montantTTC
+  const deduit     = montantTTC - resteDu
 
   const echeance = facture.date_echeance
   const joursRetard = echeance
@@ -162,12 +167,24 @@ export default function RelancePDF({ facture, client, relance, numRelance, entre
           {tauxTVA > 0 && (
             <View style={s.detailRow}>
               <Text style={s.detailLabel}>TVA ({tauxTVA}%)</Text>
-              <Text style={s.detailValue}>{fmt(montantHT * tauxTVA / 100)} {devise}</Text>
+              <Text style={s.detailValue}>{fmt(montantTVA)} {devise}</Text>
             </View>
+          )}
+          {deduit > 0.01 && (
+            <>
+              <View style={s.detailRow}>
+                <Text style={s.detailLabel}>Total TTC de la facture</Text>
+                <Text style={s.detailValue}>{fmt(montantTTC)} {devise}</Text>
+              </View>
+              <View style={s.detailRow}>
+                <Text style={s.detailLabel}>Avoirs et règlements déjà reçus</Text>
+                <Text style={s.detailValue}>- {fmt(deduit)} {devise}</Text>
+              </View>
+            </>
           )}
           <View style={[s.detailRow, { backgroundColor: '#fef2f2' }]}>
             <Text style={[s.detailLabel, { fontFamily: 'Helvetica-Bold' }]}>Montant TTC DÛ</Text>
-            <Text style={s.detailValueAlert}>{fmt(montantTTC)} {devise}</Text>
+            <Text style={s.detailValueAlert}>{fmt(resteDu)} {devise}</Text>
           </View>
         </View>
 

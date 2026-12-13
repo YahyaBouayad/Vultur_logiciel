@@ -88,10 +88,10 @@ export default function Comptabilite() {
   // KPIs calculés
   const facturesActives = factures.filter(f => f.statut !== 'annulée')
   const achatsFiltres   = achats.filter(a => a.statut === 'reçu')
-  // Factures Hulio : taux propre à la facture (médicaments) ; sinon taux des paramètres
+  // Montants calculés par le serveur (tva_incluse, taux propre aux factures Hulio, sinon taux des paramètres)
   const tauxFacture = (f) => f.taux_tva ?? tauxTVA
-  const tvaFacture  = (f) => (f.montant_ht || 0) * tauxFacture(f) / 100
-  const ttcFacture  = (f) => (f.montant_ht || 0) + tvaFacture(f)
+  const tvaFacture  = (f) => f.montant_tva || 0
+  const ttcFacture  = (f) => f.montant_ttc || 0
 
   const caHT            = facturesActives.reduce((s, f) => s + (f.montant_ht || 0), 0)
   const achatsHT        = achatsFiltres.reduce((s, a) => s + totalBC(a), 0)

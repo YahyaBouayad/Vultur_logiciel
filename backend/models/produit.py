@@ -24,3 +24,6 @@ class Produit(Base):
     type_produit    = Column(String, nullable=True)
     suivi_hulio     = Column(Boolean, default=False, nullable=False, server_default='false')  # produit proposé dans Suivi Hulio
     pbr             = Column(Numeric(10, 2), nullable=True)  # prix base de remboursement (facture ANAM) ; PPM = prix
+    # Dernier prix d'achat HT / coût de revient : modifiable à la main, mis à jour à la réception
+    # d'un bon de commande et à la fin d'un ordre de fabrication (valorisation du stock)
+    prix_achat      = Column(Numeric(12, 4), nullable=True)

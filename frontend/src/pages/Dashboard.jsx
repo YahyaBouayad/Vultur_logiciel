@@ -142,8 +142,9 @@ export default function Dashboard() {
   const caVariation = caMonthPrev > 0 ? ((caMonthCurrent - caMonthPrev) / caMonthPrev * 100) : null
 
   // ── KPI Row 1 ────────────────────────────────────────────────────────────
-  const facturesImpayes = useMemo(() => factures.filter(f => f.statut === 'émise'), [factures])
-  const sommeImpayes    = useMemo(() => facturesImpayes.reduce((s, f) => s + (f.montant_ht || 0), 0), [facturesImpayes])
+  // Impayés calculés par le serveur : factures émises avec un reste dû TTC (net des avoirs et paiements)
+  const facturesImpayes = impayes
+  const sommeImpayes    = useMemo(() => impayes.reduce((s, f) => s + (f.solde || 0), 0), [impayes])
 
   const clientsActifs = useMemo(() => {
     const ids = new Set(bons.filter(b => b.statut === 'livré').map(b => b.client_id))
@@ -363,7 +364,7 @@ export default function Dashboard() {
               prefix={<ExclamationCircleOutlined />}
             />
             <Text type="secondary" style={{ fontSize: 12 }}>
-              Solde : <Text strong style={{ color: '#ef4444' }}>{sommeImpayes.toFixed(2)} MAD</Text>
+              Solde : <Text strong style={{ color: '#ef4444' }}>{sommeImpayes.toFixed(2)} MAD TTC</Text>
             </Text>
           </Card>
         </Col>

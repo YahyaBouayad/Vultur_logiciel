@@ -1,16 +1,21 @@
 import {
   Table, Button, Input, Space, Tag, Typography, Modal, Form,
   InputNumber, Drawer, Timeline, Popconfirm, message, Tooltip,
-  Card, Row, Col, Statistic, Segmented, Select
+  Card, Row, Col, Statistic, Segmented, Select, DatePicker, Checkbox
 } from 'antd'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
   PlusCircleOutlined, MinusCircleOutlined, HistoryOutlined, BellOutlined,
   ExclamationCircleOutlined, WarningOutlined, EyeInvisibleOutlined,
-  AppstoreOutlined, RiseOutlined,
+  AppstoreOutlined, RiseOutlined, FilePdfOutlined, FileExcelOutlined, BarChartOutlined,
 } from '@ant-design/icons'
 import { useEffect, useState, useMemo } from 'react'
+import { pdf } from '@react-pdf/renderer'
+import dayjs from 'dayjs'
 import api from '../api/axios'
+import { useSettings } from '../context/SettingsContext'
+import EtatStockPDF from '../components/pdf/EtatStockPDF'
+import { MOTIFS_STOCK, motifLabel, etatStockCsv, telechargerCsv, telechargerBlob, fmtDateHeure } from '../utils/stock'
 
 const { Title, Text } = Typography
 const { Option } = Select
@@ -69,6 +74,11 @@ export default function Produits() {
   const [drawer, setDrawer]               = useState(false)
   const [mouvements, setMouvements]       = useState([])
   const [drawerProduit, setDrawerProduit] = useState(null)
+
+  const [etatModal, setEtatModal]         = useState(false)
+  const [etatLoading, setEtatLoading]     = useState(null)
+  const [etatForm]                        = Form.useForm()
+  const { settings }                      = useSettings()
 
   const [form] = Form.useForm()
 
@@ -173,7 +183,10 @@ export default function Produits() {
   const handleSortieStock = async (values) => {
     setFormLoading(true)
     try {
-      await api.post('/stock/sortie', { produit_id: sortieProduit.id, quantite: values.quantite, notes: values.notes || null })
+      await api.post('/stock/sortie', {
+        produit_id: sortieProduit.id, quantite: values.quantite,
+        motif: values.motif || null, notes: values.notes || null,
+      })
       message.success(`−${values.quantite} unités retirées`)
       setSortieModal(false)
       fetchProduits()
@@ -187,7 +200,10 @@ export default function Produits() {
   const handleEntreeStock = async (values) => {
     setFormLoading(true)
     try {
-      await api.post('/stock/entree', { produit_id: stockProduit.id, quantite: values.quantite, notes: values.notes || null })
+      await api.post('/stock/entree', {
+        produit_id: stockProduit.id, quantite: values.quantite,
+        motif: values.motif || null, notes: values.notes || null,
+      })
       message.success(`+${values.quantite} unités ajoutées`)
       setStockModal(false)
       fetchProduits()
@@ -206,6 +222,41 @@ export default function Produits() {
       setMouvements(res.data)
     } catch {
       setMouvements([])
+    }
+  }
+
+  // ── État du stock (PDF / CSV) ──────────────────────────────────────
+  const openEtatModal = () => {
+    etatForm.setFieldsValue({ date: dayjs(), type_produit: undefined, exclure_zero: false, alertes_seulement: false })
+    setEtatModal(true)
+  }
+
+  const chargerEtat = async () => {
+    const v = await etatForm.validateFields()
+    const date = (v.date || dayjs()).format('YYYY-MM-DD')
+    const params = { date, exclure_zero: !!v.exclure_zero, alertes_seulement: !!v.alertes_seulement }
+    if (v.type_produit) params.type_produit = v.type_produit
+    const res = await api.get('/stock/etat', { params })
+    const filtres = { ...params, type_produit: v.type_produit, reconstitue: date < dayjs().format('YYYY-MM-DD') }
+    return { etat: res.data, filtres, date }
+  }
+
+  const exporterEtat = async (format) => {
+    setEtatLoading(format)
+    try {
+      const { etat, filtres, date } = await chargerEtat()
+      if (format === 'pdf') {
+        const blob = await pdf(<EtatStockPDF etat={etat} filtres={filtres} entreprise={settings} />).toBlob()
+        telechargerBlob(blob, `Etat-stock-${date}.pdf`)
+      } else {
+        telechargerCsv(etatStockCsv(etat), `Etat-stock-${date}.csv`)
+      }
+      setEtatModal(false)
+    } catch (e) {
+      if (e?.errorFields) return // validation du formulaire
+      message.error(e?.response?.data?.detail || 'Erreur lors de la génération de l\'état du stock')
+    } finally {
+      setEtatLoading(null)
     }
   }
 
@@ -232,12 +283,22 @@ export default function Produits() {
         : <Text type="secondary" style={{ fontSize: 11 }}>—</Text>,
     },
     {
-      title: 'Prix',
+      title: 'Prix vente / achat',
       dataIndex: 'prix',
       key: 'prix',
-      width: 130,
+      width: 150,
       sorter: (a, b) => Number(a.prix) - Number(b.prix),
-      render: (v) => <Text strong>{Number(v).toFixed(2)} MAD</Text>,
+      render: (v, r) => (
+        <div style={{ lineHeight: 1.3 }}>
+          <Text strong>{Number(v).toFixed(2)} MAD</Text>
+          <br />
+          <Tooltip title="Prix d'achat HT">
+            {r.prix_achat !== null && r.prix_achat !== undefined
+              ? <Text type="secondary" style={{ fontSize: 12 }}>Achat : {Number(r.prix_achat).toFixed(2)} MAD</Text>
+              : <Text type="secondary" style={{ fontSize: 11, fontStyle: 'italic' }}>Achat : —</Text>}
+          </Tooltip>
+        </div>
+      ),
     },
     {
       title: 'Stock',
@@ -295,10 +356,15 @@ export default function Produits() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
         <Title level={4} style={{ margin: 0, color: '#1e293b' }}>Produits & Stock</Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}
-          style={{ background: '#1e293b', borderColor: '#1e293b' }}>
-          Ajouter un produit
-        </Button>
+        <Space>
+          <Button icon={<BarChartOutlined />} onClick={openEtatModal}>
+            État du stock
+          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}
+            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+            Ajouter un produit
+          </Button>
+        </Space>
       </div>
 
       {/* KPIs */}
@@ -432,11 +498,21 @@ export default function Produits() {
               </Form.Item>
             </Col>
           </Row>
-          {!editingProduit && (
-            <Form.Item name="stock" label="Stock initial" initialValue={0}>
-              <InputNumber min={0} step={0.001} style={{ width: '100%' }} />
-            </Form.Item>
-          )}
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="prix_achat" label="Prix d'achat HT (MAD)"
+                tooltip="Optionnel. Mis à jour automatiquement à la réception d'un bon de commande ou à la fin d'un ordre de fabrication. Sert à la valorisation du stock au prix d'achat.">
+                <InputNumber min={0} step={0.01} style={{ width: '100%' }} placeholder="Optionnel" />
+              </Form.Item>
+            </Col>
+            {!editingProduit && (
+              <Col span={12}>
+                <Form.Item name="stock" label="Stock initial" initialValue={0}>
+                  <InputNumber min={0} step={0.001} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+            )}
+          </Row>
         </Form>
       </Modal>
 
@@ -455,8 +531,11 @@ export default function Produits() {
             rules={[{ required: true, message: 'Quantité requise' }]}>
             <InputNumber min={0.001} step={0.001} style={{ width: '100%' }} />
           </Form.Item>
+          <Form.Item name="motif" label="Motif (optionnel)">
+            <Select allowClear placeholder="Aucun" options={MOTIFS_STOCK} />
+          </Form.Item>
           <Form.Item name="notes" label="Provenance (optionnel)">
-            <Input placeholder="Ex : Achat fournisseur, Retour client, Inventaire…" />
+            <Input placeholder="Ex : Achat fournisseur, Retour client…" />
           </Form.Item>
         </Form>
       </Modal>
@@ -477,8 +556,57 @@ export default function Produits() {
             rules={[{ required: true, message: 'Quantité requise' }]}>
             <InputNumber min={0.001} step={0.001} max={sortieProduit?.stock} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="notes" label="Motif (optionnel)">
-            <Input placeholder="Ex : Casse, Usage interne, Périmé…" />
+          <Form.Item name="motif" label="Motif" rules={[{ required: true, message: 'Motif requis' }]}>
+            <Select placeholder="Choisir un motif" options={MOTIFS_STOCK} />
+          </Form.Item>
+          <Form.Item name="notes" label="Commentaire (optionnel)">
+            <Input placeholder="Ex : Usage interne, lot n°…" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* Modal État du stock */}
+      <Modal
+        title="État du stock"
+        open={etatModal}
+        onCancel={() => setEtatModal(false)}
+        footer={[
+          <Button key="annuler" onClick={() => setEtatModal(false)}>Annuler</Button>,
+          <Button key="csv" icon={<FileExcelOutlined />} loading={etatLoading === 'csv'}
+            disabled={!!etatLoading && etatLoading !== 'csv'} onClick={() => exporterEtat('csv')}>
+            Exporter CSV
+          </Button>,
+          <Button key="pdf" type="primary" icon={<FilePdfOutlined />} loading={etatLoading === 'pdf'}
+            disabled={!!etatLoading && etatLoading !== 'pdf'} onClick={() => exporterEtat('pdf')}
+            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+            Télécharger le PDF
+          </Button>,
+        ]}
+      >
+        <Form form={etatForm} layout="vertical" style={{ marginTop: 16 }}>
+          <Form.Item name="date" label="Date" rules={[{ required: true, message: 'Date requise' }]}
+            extra="Une date passée donne le stock reconstitué à la fin de ce jour, à partir des mouvements enregistrés.">
+            <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false}
+              disabledDate={(d) => d && d.isAfter(dayjs(), 'day')} />
+          </Form.Item>
+          <Form.Item name="type_produit" label="Type de produit">
+            <Select
+              placeholder="Tous les types"
+              allowClear
+              options={[
+                ...TYPES_PRODUIT.map(t => ({
+                  value: t,
+                  label: <Tag color={TYPE_COLOR[t]} style={{ margin: 0 }}>{t}</Tag>,
+                })),
+                { value: 'Sans type', label: <Tag style={{ margin: 0 }}>Sans type</Tag> },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="exclure_zero" valuePropName="checked" style={{ marginBottom: 8 }}>
+            <Checkbox>Exclure les produits à zéro</Checkbox>
+          </Form.Item>
+          <Form.Item name="alertes_seulement" valuePropName="checked" style={{ marginBottom: 0 }}>
+            <Checkbox>Ruptures / stocks faibles seulement (≤ {SEUIL})</Checkbox>
           </Form.Item>
         </Form>
       </Modal>
@@ -498,7 +626,7 @@ export default function Produits() {
               const isEntree = m.type === 'entrée'
               const source = m.bon_livraison_id
                 ? `BL #${m.bon_livraison_id}`
-                : m.notes || (isEntree ? 'Entrée manuelle' : 'Sortie manuelle')
+                : m.notes || (m.inventaire_id ? 'Inventaire' : isEntree ? 'Entrée manuelle' : 'Sortie manuelle')
               return {
                 color: isEntree ? 'green' : 'red',
                 children: (
@@ -506,11 +634,16 @@ export default function Produits() {
                     <Text strong style={{ color: isEntree ? '#10b981' : '#ef4444' }}>
                       {isEntree ? '+' : '−'}{fmtStock(m.quantite)} {drawerProduit?.unite || 'unité'}
                     </Text>
+                    {m.motif && (
+                      <Tag color={m.motif === 'inventaire' ? 'blue' : 'orange'} style={{ marginLeft: 8, fontSize: 11 }}>
+                        {motifLabel(m.motif)}
+                      </Tag>
+                    )}
                     <br />
                     <Text style={{ fontSize: 12, color: '#64748b' }}>{source}</Text>
                     <br />
                     <Text type="secondary" style={{ fontSize: 11 }}>
-                      {new Date(m.date).toLocaleString('fr-FR')}
+                      {fmtDateHeure(m.date) /* date UTC naïve du backend → heure locale */}
                     </Text>
                   </div>
                 ),

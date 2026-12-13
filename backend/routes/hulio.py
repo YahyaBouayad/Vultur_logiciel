@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 from typing import List
 import datetime
 from database import get_db
@@ -17,7 +17,9 @@ from schemas.hulio import (
     FactureHulioCreate, FactureHulioUpdate, FactureHulioResume,
 )
 from security import get_current_user
-from utils.calculs import montant_ttc_hulio
+from utils.calculs import (
+    montant_ttc_hulio, recalculer_statut, taux_tva_facture, total_avoirs_ttc, total_paiements, TOLERANCE,
+)
 
 router = APIRouter(prefix="/hulio", tags=["Suivi Hulio"])
 
@@ -67,11 +69,13 @@ def _build_out(t: TraitementHulio) -> TraitementHulioOut:
 
 
 def _query(db: Session):
+    # Relations simples en jointure ; collections en selectinload (une requête IN par collection)
+    # pour éviter le produit cartésien livraisons × factures d'un double joinedload.
     return db.query(TraitementHulio).options(
         joinedload(TraitementHulio.client),
         joinedload(TraitementHulio.produit),
-        joinedload(TraitementHulio.livraisons),
-        joinedload(TraitementHulio.factures).joinedload(FactureHulio.facture),
+        selectinload(TraitementHulio.livraisons),
+        selectinload(TraitementHulio.factures).joinedload(FactureHulio.facture),
     )
 
 
@@ -85,7 +89,9 @@ def _organisme(nature_remboursement):
 
 def _generer_numero_hulio(db: Session) -> str:
     annee_2 = str(datetime.date.today().year)[-2:]
-    p = db.query(Parametre).filter(Parametre.id == 1).with_for_update().first()
+    # populate_existing : _creer_facture a déjà chargé Parametre ; sans cela, le SELECT … FOR UPDATE
+    # ne rafraîchirait pas l'objet en mémoire et le compteur lu pourrait être périmé.
+    p = db.query(Parametre).filter(Parametre.id == 1).with_for_update().populate_existing().first()
     if not p:
         p = Parametre(id=1, compteur_facture=1)
         db.add(p)
@@ -386,7 +392,13 @@ def create_facture(traitement_id: int, data: FactureHulioCreate, db: Session = D
 
 @router.put("/factures/{facture_id}", response_model=FactureHulioResume)
 def update_facture(facture_id: int, data: FactureHulioUpdate, db: Session = Depends(get_db), _: Utilisateur = Depends(get_current_user)):
-    h = db.query(FactureHulio).options(joinedload(FactureHulio.facture)).filter(FactureHulio.facture_id == facture_id).first()
+    h = (
+        db.query(FactureHulio)
+        .options(joinedload(FactureHulio.facture).selectinload(Facture.paiements),
+                 joinedload(FactureHulio.facture).selectinload(Facture.avoirs))
+        .filter(FactureHulio.facture_id == facture_id)
+        .first()
+    )
     if not h:
         raise HTTPException(status_code=404, detail="Facture Hulio introuvable")
     f = h.facture
@@ -423,10 +435,13 @@ def update_facture(facture_id: int, data: FactureHulioUpdate, db: Session = Depe
 
     # Le total ne peut pas descendre sous ce qui est déjà encaissé ou crédité
     if f.statut == "émise":
-        deja = sum(float(p.montant) for p in f.paiements) + sum(float(a.montant_ht) for a in f.avoirs)
-        if montant_ttc_hulio(h) / (1 + float(h.taux_tva or 0) / 100) < deja - 0.01:
+        # Comparaison en TTC : paiements (TTC) + Σ des TTC des avoirs (au taux de la facture)
+        deja = total_paiements(f.paiements) + total_avoirs_ttc(f.avoirs, taux_tva_facture(f, 0))
+        if montant_ttc_hulio(h) < deja - TOLERANCE:
             db.rollback()
             raise HTTPException(status_code=400, detail=f"Le nouveau total est inférieur aux paiements et avoirs déjà enregistrés ({deja:.2f})")
+        # Un total ramené exactement au déjà-encaissé solde la facture
+        recalculer_statut(f, 0)
 
     db.commit()
     db.refresh(h)

@@ -1,7 +1,7 @@
 import {
   Table, Button, Typography, Space, Tooltip, Popconfirm,
   message, Drawer, Divider, Badge, Empty, Input, Tabs, Tag, Alert,
-  Form, Modal, DatePicker, Select, List, Popconfirm as Pop, InputNumber, Switch
+  Form, Modal, DatePicker, Select, List, Popconfirm as Pop, InputNumber, Switch, Radio
 } from 'antd'
 import {
   CheckCircleOutlined, CloseCircleOutlined, SearchOutlined, FileTextOutlined,
@@ -24,9 +24,13 @@ import FactureHulioSimplePDF from '../components/pdf/FactureHulioSimplePDF'
 
 const isHulio = (f) => f?.type_facture === 'hulio'
 
-// Les factures Hulio portent leur propre taux de TVA (PPM TTC) : on l'injecte dans les PDF relance / avoir
+// Chaque facture porte son taux de TVA (figé à la création, ou propre taux Hulio) renvoyé par l'API :
+// on l'injecte dans les PDF à la place de la TVA des Paramètres, qui ne vaut que pour les nouvelles factures
 const entreprisePour = (facture, settings) =>
-  isHulio(facture) ? { ...settings, tva: facture.taux_tva ?? 0 } : settings
+  ({ ...settings, tva: facture?.taux_tva ?? (isHulio(facture) ? 0 : settings?.tva) })
+
+// Arrondi au centime, identique au serveur (utils/calculs.py : arrondi)
+const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100
 
 const { Title, Text } = Typography
 
@@ -277,6 +281,7 @@ export default function Factures() {
           client={clients.find(c => c.id === selected.client_id)}
           relance={relance}
           numRelance={numRelance}
+          montantDu={montantsSelected().solde}
           entreprise={entreprisePour(selected, settings)}
         />
       ).toBlob()
@@ -291,12 +296,34 @@ export default function Factures() {
     }
   }
 
+  // Montants de la facture ouverte. Tout le suivi (avoirs, paiements, solde) est en TTC :
+  // montant dû = TTC facture − Σ avoirs TTC ; solde = montant dû − paiements.
+  // Σ des montant_ttc renvoyés par l'API pour chaque avoir (déjà arrondis, montant saisi exact
+  // pour un avoir saisi en TTC), avec les mêmes arrondis que le serveur : aucun recalcul HT → TTC.
+  const montantsSelected = () => {
+    const ttc       = selected?.montant_ttc || 0
+    const avoirsHT  = arrondi(avoirs.reduce((s, a) => s + Number(a.montant_ht || 0), 0))
+    const avoirsTTC = arrondi(avoirs.reduce((s, a) => s + Number(a.montant_ttc || 0), 0))
+    const net       = Math.max(0, arrondi(ttc - avoirsTTC))
+    const paye      = arrondi(paiements.reduce((s, p) => s + Number(p.montant), 0))
+    return { ttc, avoirsHT, avoirsTTC, net, paye, solde: Math.max(0, arrondi(net - paye)) }
+  }
+  const tauxSelected = () => Number(selected?.taux_tva) || 0
+  const versHT  = (ttc) => ttc / (1 + tauxSelected() / 100)
+  const versTTC = (ht)  => ht * (1 + tauxSelected() / 100)
+
   const openAvoirModal = () => {
-    const totalAvoirs = avoirs.reduce((s, a) => s + Number(a.montant_ht), 0)
-    const totalPaye   = paiements.reduce((s, p) => s + Number(p.montant), 0)
-    const solde = Math.max(0, (selected?.montant_ht || 0) - totalAvoirs - totalPaye)
-    avoirForm.setFieldsValue({ date: dayjs(), montant_ht: +solde.toFixed(2), motif: 'annulation', notes: '' })
+    // Saisie HT par défaut : on préremplit avec le solde disponible ramené en HT
+    const { solde } = montantsSelected()
+    avoirForm.setFieldsValue({ date: dayjs(), saisie_ttc: false, montant: +versHT(solde).toFixed(2), motif: 'annulation', notes: '' })
     setAvoirModal(true)
+  }
+
+  // Bascule HT ↔ TTC : on convertit le montant déjà saisi pour garder la même valeur
+  const onAvoirValuesChange = (changed, all) => {
+    if (!('saisie_ttc' in changed) || all.montant == null) return
+    const converti = changed.saisie_ttc ? versTTC(all.montant) : versHT(all.montant)
+    avoirForm.setFieldsValue({ montant: +converti.toFixed(2) })
   }
 
   const submitAvoir = async (values) => {
@@ -305,7 +332,8 @@ export default function Factures() {
     try {
       await api.post(`/factures/${selected.id}/avoirs`, {
         date:       values.date.format('YYYY-MM-DD'),
-        montant_ht: values.montant_ht,
+        montant:    values.montant,
+        saisie_ttc: values.saisie_ttc === true,
         motif:      values.motif,
         notes:      values.notes || null,
       })
@@ -314,6 +342,8 @@ export default function Factures() {
       avoirForm.resetFields()
       const r = await api.get(`/factures/${selected.id}/avoirs`)
       setAvoirs(r.data)
+      loadImpayes()
+      refreshImpayes()
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     } finally {
@@ -326,15 +356,15 @@ export default function Factures() {
       await api.delete(`/avoirs/${avoirId}`)
       setAvoirs(prev => prev.filter(a => a.id !== avoirId))
       message.success('Avoir supprimé')
+      loadImpayes()
+      refreshImpayes()
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
   }
 
   const openPaiModal = () => {
-    const totalAvoirs = avoirs.reduce((s, a) => s + Number(a.montant_ht), 0)
-    const totalPaye   = paiements.reduce((s, p) => s + Number(p.montant), 0)
-    const solde = Math.max(0, (selected?.montant_ht || 0) - totalAvoirs - totalPaye)
+    const { solde } = montantsSelected()
     paiForm.setFieldsValue({ date: dayjs(), mode: 'virement', montant: +solde.toFixed(2), notes: '' })
     setPaiModal(true)
   }
@@ -520,7 +550,7 @@ export default function Factures() {
 
   const nbRetard    = impayes.filter(i => i.niveau === 'retard' || i.niveau === 'critique').length
   const nbImpayes   = impayes.length
-  const totalImpaye = impayes.reduce((s, i) => s + (i.montant_ht || 0), 0)
+  const totalImpaye = impayes.reduce((s, i) => s + (i.solde || 0), 0)  // reste dû TTC
 
   const rowClassName = (record) => {
     const imp = impayes.find(i => i.id === record.id)
@@ -579,10 +609,15 @@ export default function Factures() {
       },
     },
     {
-      title: 'Montant HT',
+      title: 'Montant TTC',
       key: 'montant',
-      width: 130,
-      render: (_, r) => <Text strong>{(r.montant_ht || 0).toFixed(2)} MAD</Text>,
+      width: 140,
+      render: (_, r) => (
+        <div style={{ lineHeight: 1.2 }}>
+          <Text strong>{(r.montant_ttc || 0).toFixed(2)} MAD</Text>
+          <div><Text type="secondary" style={{ fontSize: 11 }}>HT {(r.montant_ht || 0).toFixed(2)}</Text></div>
+        </div>
+      ),
     },
     {
       title: 'Statut',
@@ -672,7 +707,7 @@ export default function Factures() {
             <span>
               <strong>{nbRetard} facture{nbRetard > 1 ? 's' : ''} en retard</strong>
               {' — '}montant total impayé en retard :{' '}
-              <strong>{totalImpaye.toFixed(2)} MAD</strong>
+              <strong>{totalImpaye.toFixed(2)} MAD TTC</strong>
             </span>
           }
           style={{ marginBottom: 16, borderRadius: 8 }}
@@ -844,13 +879,12 @@ export default function Factures() {
                 <Text>{selected.date_echeance ? new Date(selected.date_echeance).toLocaleDateString('fr-FR') : '—'}</Text>
               </div>
               {(() => {
-                // Facture Hulio : montant_ht déjà ramené en HT avec la TVA propre à la facture
-                const taux = isHulio(selected) ? Number(selected.taux_tva) || 0 : Number(settings?.tva) || 0
+                // Montants calculés par le serveur (taux propre aux factures Hulio, sinon TVA des paramètres)
+                const taux = Number(selected.taux_tva) || 0
                 const incluse = !isHulio(selected) && selected.tva_incluse === true && taux > 0
-                const rawSum = selected.montant_ht || 0
-                const ht  = incluse ? rawSum / (1 + taux / 100) : rawSum
-                const tva = ht * taux / 100
-                const ttc = ht + tva
+                const ht  = selected.montant_ht || 0
+                const tva = selected.montant_tva || 0
+                const ttc = selected.montant_ttc || 0
                 return taux > 0 ? (
                   <>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -875,7 +909,7 @@ export default function Factures() {
                 ) : (
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <Text type="secondary">Montant HT</Text>
-                    <Text strong>{rawSum.toFixed(2)} MAD</Text>
+                    <Text strong>{ht.toFixed(2)} MAD</Text>
                   </div>
                 )
               })()}
@@ -964,9 +998,7 @@ export default function Factures() {
                 Avoirs {avoirs.length > 0 && <Tag color="green">{avoirs.length}</Tag>}
               </Title>
               {selected?.statut !== 'annulée' && (() => {
-                const totalAvoirs = avoirs.reduce((s, a) => s + Number(a.montant_ht), 0)
-                const totalPaye   = paiements.reduce((s, p) => s + Number(p.montant), 0)
-                const solde = Math.max(0, (selected?.montant_ht || 0) - totalAvoirs - totalPaye)
+                const { solde } = montantsSelected()
                 return solde > 0.01 ? (
                   <Button size="small" icon={<PlusOutlined />} onClick={openAvoirModal}
                     style={{ color: '#059669', borderColor: '#059669' }}>
@@ -977,13 +1009,13 @@ export default function Factures() {
             </div>
 
             {(() => {
-              const totalAvoirs = avoirs.reduce((s, a) => s + Number(a.montant_ht), 0)
-              const totalPaye   = paiements.reduce((s, p) => s + Number(p.montant), 0)
-              const solde = Math.max(0, (selected?.montant_ht || 0) - totalAvoirs - totalPaye)
+              const { avoirsHT, avoirsTTC, solde } = montantsSelected()
               return avoirs.length > 0 && (
                 <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between' }}>
-                  <Text style={{ fontSize: 12, color: '#059669' }}>Total avoirs émis : <strong>{totalAvoirs.toFixed(2)} MAD</strong></Text>
-                  <Text style={{ fontSize: 12, color: '#64748b' }}>Solde restant : <strong>{solde.toFixed(2)} MAD</strong></Text>
+                  <Text style={{ fontSize: 12, color: '#059669' }}>
+                    Total avoirs émis : <strong>{avoirsTTC.toFixed(2)} MAD TTC</strong> ({avoirsHT.toFixed(2)} HT)
+                  </Text>
+                  <Text style={{ fontSize: 12, color: '#64748b' }}>Solde restant : <strong>{solde.toFixed(2)} MAD TTC</strong></Text>
                 </div>
               )
             })()}
@@ -1019,7 +1051,10 @@ export default function Factures() {
                       }
                       title={
                         <Text strong style={{ fontSize: 13 }}>
-                          {av.numero} — {Number(av.montant_ht).toFixed(2)} MAD
+                          {av.numero} — {Number(av.montant_ttc).toFixed(2)} MAD TTC
+                          <Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
+                            {' '}({Number(av.montant_ht).toFixed(2)} HT{av.saisie_ttc ? ' · saisi en TTC' : ''})
+                          </Text>
                         </Text>
                       }
                       description={
@@ -1043,9 +1078,7 @@ export default function Factures() {
                 Paiements {paiements.length > 0 && <Tag color="blue">{paiements.length}</Tag>}
               </Title>
               {selected?.statut === 'émise' && (() => {
-                const totalAvoirs = avoirs.reduce((s, a) => s + Number(a.montant_ht), 0)
-                const totalPaye   = paiements.reduce((s, p) => s + Number(p.montant), 0)
-                const solde = (selected?.montant_ht || 0) - totalAvoirs - totalPaye
+                const { solde } = montantsSelected()
                 return solde > 0.01 ? (
                   <Button size="small" icon={<PlusOutlined />} onClick={openPaiModal}
                     style={{ color: '#3b82f6', borderColor: '#3b82f6' }}>
@@ -1056,16 +1089,14 @@ export default function Factures() {
             </div>
 
             {(() => {
-              const totalAvoirs = avoirs.reduce((s, a) => s + Number(a.montant_ht), 0)
-              const montantNet  = Math.max(0, (selected?.montant_ht || 0) - totalAvoirs)
-              const totalPaye   = paiements.reduce((s, p) => s + Number(p.montant), 0)
-              const solde       = selected?.statut === 'payée' ? 0 : Math.max(0, montantNet - totalPaye)
-              const totalPayeAff = selected?.statut === 'payée' ? montantNet : totalPaye
+              const m = montantsSelected()
+              const solde        = selected?.statut === 'payée' ? 0 : m.solde
+              const totalPayeAff = selected?.statut === 'payée' ? m.net : m.paye
               return (paiements.length > 0 || selected?.statut === 'payée') && (
                 <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '8px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between' }}>
                   <Text style={{ fontSize: 12, color: '#3b82f6' }}>Total encaissé : <strong>{totalPayeAff.toFixed(2)} MAD</strong></Text>
                   <Text style={{ fontSize: 12, color: solde < 0.01 ? '#10b981' : '#dc2626' }}>
-                    Solde restant : <strong>{solde.toFixed(2)} MAD</strong>
+                    Solde restant : <strong>{solde.toFixed(2)} MAD TTC</strong>
                   </Text>
                 </div>
               )
@@ -1218,7 +1249,7 @@ export default function Factures() {
         confirmLoading={avoirSubmitting}
         width={440}
       >
-        <Form form={avoirForm} layout="vertical" onFinish={submitAvoir} style={{ marginTop: 16 }}>
+        <Form form={avoirForm} layout="vertical" onFinish={submitAvoir} onValuesChange={onAvoirValuesChange} style={{ marginTop: 16 }}>
           <Form.Item name="date" label="Date de l'avoir" rules={[{ required: true, message: 'Date requise' }]}>
             <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
           </Form.Item>
@@ -1229,14 +1260,32 @@ export default function Factures() {
               { value: 'commercial', label: 'Geste commercial' },
             ]} />
           </Form.Item>
-          <Form.Item name="montant_ht" label="Montant HT" rules={[{ required: true, message: 'Montant requis' }, { type: 'number', min: 0.01, message: 'Montant invalide' }]}>
-            <InputNumber
-              style={{ width: '100%' }}
-              min={0.01}
-              step={0.01}
-              precision={2}
-              addonAfter="MAD"
-            />
+          <Form.Item name="saisie_ttc" label="Montant saisi en">
+            <Radio.Group optionType="button" buttonStyle="solid" options={[
+              { value: false, label: 'HT' },
+              { value: true,  label: 'TTC' },
+            ]} />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.saisie_ttc !== b.saisie_ttc || a.montant !== b.montant}>
+            {({ getFieldValue }) => {
+              const saisieTTC = getFieldValue('saisie_ttc') === true
+              const montant   = Number(getFieldValue('montant')) || 0
+              const ht  = saisieTTC ? versHT(montant) : montant
+              const ttc = saisieTTC ? montant : versTTC(montant)
+              return (
+                <Form.Item name="montant" label={saisieTTC ? 'Montant TTC' : 'Montant HT'}
+                  extra={`Soit ${ht.toFixed(2)} HT · ${(ttc - ht).toFixed(2)} TVA (${tauxSelected()}%) · ${ttc.toFixed(2)} TTC — disponible : ${montantsSelected().solde.toFixed(2)} TTC`}
+                  rules={[{ required: true, message: 'Montant requis' }, { type: 'number', min: 0.01, message: 'Montant invalide' }]}>
+                  <InputNumber
+                    style={{ width: '100%' }}
+                    min={0.01}
+                    step={0.01}
+                    precision={2}
+                    addonAfter="MAD"
+                  />
+                </Form.Item>
+              )
+            }}
           </Form.Item>
           <Form.Item name="notes" label="Note interne (optionnelle)">
             <Input.TextArea rows={2} placeholder="Ex : Accord du client le …" />
@@ -1300,7 +1349,8 @@ export default function Factures() {
           <Form.Item name="date_echeance" label="Date d'échéance">
             <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="Sélectionner une date" />
           </Form.Item>
-          {Number(settings?.tva) > 0 && !isHulio(editingFact) && (
+          {/* Taux figé de la facture (et non la TVA actuelle des Paramètres) */}
+          {Number(editingFact?.taux_tva ?? settings?.tva) > 0 && !isHulio(editingFact) && (
             <Form.Item name="tva_incluse" label="TVA" valuePropName="checked">
               <Switch
                 checkedChildren="Prix TTC — TVA déjà incluse"

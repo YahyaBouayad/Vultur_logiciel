@@ -80,17 +80,19 @@ export default function DemandesAchat() {
   const [validerForm] = Form.useForm()
   const [validerLoading, setValiderLoading]   = useState(false)
 
-  const fetchAll = async () => {
+  // referentiels=false : après une action sur une DA, seules les DA sont rechargées
+  // (fournisseurs et produits ne sont pas modifiés depuis cette page)
+  const fetchAll = async ({ referentiels = true } = {}) => {
     setLoading(true)
     try {
       const [da, f, p] = await Promise.all([
         api.get('/demandes-achat'),
-        api.get('/fournisseurs'),
-        api.get('/produits'),
+        referentiels ? api.get('/fournisseurs') : null,
+        referentiels ? api.get('/produits') : null,
       ])
       setDemandes(da.data)
-      setFournisseurs(f.data)
-      setProduits(p.data)
+      if (f) setFournisseurs(f.data)
+      if (p) setProduits(p.data)
       // Rafraîchit le drawer si une DA était sélectionnée
       setSelected(prev => {
         if (!prev) return prev
@@ -182,7 +184,7 @@ export default function DemandesAchat() {
         message.success('Demande mise à jour')
       }
       setModalOpen(false)
-      fetchAll()
+      fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     } finally {
@@ -194,7 +196,7 @@ export default function DemandesAchat() {
     try {
       await api.post(`/demandes-achat/${da.id}/envoyer`)
       message.success('Demande marquée envoyée')
-      fetchAll()
+      fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
@@ -204,7 +206,7 @@ export default function DemandesAchat() {
     try {
       await api.post(`/demandes-achat/${da.id}/annuler`)
       message.success('Demande annulée')
-      fetchAll()
+      fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
@@ -214,7 +216,7 @@ export default function DemandesAchat() {
     try {
       await api.delete(`/demandes-achat/${id}`)
       message.success('Demande supprimée')
-      fetchAll()
+      fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
@@ -257,7 +259,7 @@ export default function DemandesAchat() {
       })
       message.success('Demande validée — Bon de commande créé')
       setValiderOpen(false)
-      fetchAll()
+      fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     } finally {

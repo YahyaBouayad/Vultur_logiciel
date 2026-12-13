@@ -8,7 +8,7 @@ import {
   CheckCircleOutlined, SendOutlined, MinusCircleOutlined,
   FilePdfOutlined, UploadOutlined
 } from '@ant-design/icons'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
 import api from '../api/axios'
 
@@ -54,18 +54,24 @@ export default function Achats() {
 
   const [form] = Form.useForm()
 
-  const fetchAll = async () => {
+  // Index par id (évite des recherches linéaires répétées dans les rendus et les colonnes)
+  const fournisseursById = useMemo(() => new Map(fournisseurs.map(f => [f.id, f])), [fournisseurs])
+  const produitsById     = useMemo(() => new Map(produits.map(p => [p.id, p])), [produits])
+
+  // referentiels=false : après une action sur un BC, seuls les BC sont rechargés
+  // (fournisseurs et produits ne sont pas modifiés depuis cette page)
+  const fetchAll = async ({ referentiels = true } = {}) => {
     setLoading(true)
     try {
       const [bc, f, p] = await Promise.all([
         api.get('/bons-commande'),
-        api.get('/fournisseurs'),
-        api.get('/produits'),
+        referentiels ? api.get('/fournisseurs') : null,
+        referentiels ? api.get('/produits') : null,
       ])
       setBons(bc.data)
       setFiltered(bc.data)
-      setFournisseurs(f.data)
-      setProduits(p.data)
+      if (f) setFournisseurs(f.data)
+      if (p) setProduits(p.data)
       // Rafraîchit le drawer si un BC était sélectionné
       setSelected(prev => {
         if (!prev) return prev
@@ -81,13 +87,13 @@ export default function Achats() {
   useEffect(() => {
     const q = search.toLowerCase()
     setFiltered(bons.filter(b => {
-      const fourn = fournisseurs.find(f => f.id === b.fournisseur_id)
+      const fourn = fournisseursById.get(b.fournisseur_id)
       return (
         String(b.id).includes(q) ||
         (fourn?.nom || '').toLowerCase().includes(q)
       )
     }))
-  }, [search, bons, fournisseurs])
+  }, [search, bons, fournisseursById])
 
   const openAdd = () => {
     form.resetFields()
@@ -166,7 +172,7 @@ export default function Achats() {
         message.success('Bon de commande créé')
       }
       setModalOpen(false)
-      fetchAll()
+      fetchAll({ referentiels: false })
     } catch (e) {
       const detail = e.response?.data?.detail
       console.error('Erreur API:', e.response?.data)
@@ -187,7 +193,7 @@ export default function Achats() {
     try {
       await api.put(`/bons-commande/${bc.id}/statut`, { statut: CYCLE[idx + 1] })
       message.success(`Statut mis à jour : ${statutLabel[CYCLE[idx + 1]]}`)
-      fetchAll()
+      fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
@@ -197,7 +203,7 @@ export default function Achats() {
     try {
       await api.delete(`/bons-commande/${id}`)
       message.success('Bon de commande supprimé')
-      fetchAll()
+      fetchAll({ referentiels: false })
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
     }
@@ -232,7 +238,7 @@ export default function Achats() {
       const res = await api.put(`/bons-commande/${bc.id}`, { pdf_base64: null })
       message.success('PDF supprimé')
       setSelected(res.data)
-      fetchAll()
+      fetchAll({ referentiels: false })
     } catch {
       message.error('Erreur lors de la suppression du PDF')
     }
@@ -243,7 +249,7 @@ export default function Achats() {
       await api.put(`/bons-commande/${bc.id}`, { notes: value || null })
       message.success('Note mise à jour')
       setNoteEdit({ id: null, value: '' })
-      fetchAll()
+      fetchAll({ referentiels: false })
     } catch {
       message.error('Erreur lors de la sauvegarde')
     }
@@ -261,7 +267,7 @@ export default function Achats() {
         const res = await api.put(`/bons-commande/${bc.id}`, { pdf_base64: base64 })
         message.success('PDF ajouté')
         setSelected(res.data)
-        fetchAll()
+        fetchAll({ referentiels: false })
       } catch {
         message.error("Erreur lors de l'ajout du PDF")
       }
@@ -295,7 +301,7 @@ export default function Achats() {
       dataIndex: 'fournisseur_id',
       key: 'fournisseur_id',
       render: (id) => {
-        const f = fournisseurs.find(f => f.id === id)
+        const f = fournisseursById.get(id)
         return <Text strong>{f?.nom || '—'}</Text>
       },
     },
@@ -670,7 +676,7 @@ export default function Achats() {
                 <div style={{ background: '#f8fafc', borderRadius: 10, padding: '12px 16px' }}>
                   <div style={{ color: '#94a3b8', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Fournisseur</div>
                   <div style={{ fontWeight: 600, color: '#1e293b', marginTop: 6, fontSize: 14 }}>
-                    {fournisseurs.find(f => f.id === selected.fournisseur_id)?.nom || '—'}
+                    {fournisseursById.get(selected.fournisseur_id)?.nom || '—'}
                   </div>
                 </div>
                 <div style={{ background: '#f8fafc', borderRadius: 10, padding: '12px 16px' }}>
@@ -723,7 +729,7 @@ export default function Achats() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
                 {selected.lignes.map((l) => {
-                  const p = produits.find(pr => pr.id === l.produit_id)
+                  const p = produitsById.get(l.produit_id)
                   const sousTotal = l.quantite * Number(l.prix_unitaire) * (1 - Number(l.remise || 0) / 100)
                   return (
                     <div key={l.id} style={{ background: '#f8fafc', borderRadius: 10, padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>

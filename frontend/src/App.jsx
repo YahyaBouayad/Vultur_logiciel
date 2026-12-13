@@ -25,6 +25,7 @@ const SuiviPaiements = lazy(() => import('./pages/SuiviPaiements'))
 const Production     = lazy(() => import('./pages/Production'))
 const DemandesAchat  = lazy(() => import('./pages/DemandesAchat'))
 const SuiviHulio     = lazy(() => import('./pages/SuiviHulio'))
+const Inventaire     = lazy(() => import('./pages/Inventaire'))
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth()
@@ -40,6 +41,7 @@ function AppRoutes() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="produits" element={<Produits />} />
+        <Route path="inventaire" element={<Inventaire />} />
         <Route path="clients" element={<Clients />} />
         <Route path="fournisseurs" element={<Fournisseurs />} />
         <Route path="achats" element={<Achats />} />

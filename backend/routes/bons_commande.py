@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from typing import List, Optional
 import datetime
 from database import get_db
@@ -9,10 +9,21 @@ from models.stock_mouvement import StockMouvement
 from models.utilisateur import Utilisateur
 from schemas.bon_commande import BonCommandeCreate, BonCommandeUpdate, BonCommandeOut, BonCommandePdfOut, StatutCommandeUpdate
 from security import get_current_user
+from utils.calculs import taux_tva_global, ttc_vers_ht
 
 router = APIRouter(prefix="/bons-commande", tags=["Bons de commande"])
 
 CYCLE = ["brouillon", "envoyé", "reçu"]
+
+
+def _verifier_produits(db: Session, produit_ids) -> None:
+    """Vérifie en une seule requête que tous les produits existent (évite une requête par ligne)."""
+    ids = set(produit_ids)
+    existants = {pid for (pid,) in db.query(Produit.id).filter(Produit.id.in_(ids))} if ids else set()
+    for pid in produit_ids:
+        if pid not in existants:
+            db.rollback()
+            raise HTTPException(status_code=404, detail=f"Produit {pid} introuvable")
 
 
 @router.get("", response_model=List[BonCommandeOut])
@@ -23,7 +34,8 @@ def get_bons(
     db: Session = Depends(get_db),
     _: Utilisateur = Depends(get_current_user),
 ):
-    q = db.query(BonCommande)
+    # Lignes chargées en une requête groupée (sinon une requête par bon lors de la sérialisation)
+    q = db.query(BonCommande).options(selectinload(BonCommande.lignes))
     if date_debut:      q = q.filter(BonCommande.date >= date_debut)
     if date_fin:        q = q.filter(BonCommande.date <= date_fin)
     if fournisseur_id:  q = q.filter(BonCommande.fournisseur_id == fournisseur_id)
@@ -64,11 +76,8 @@ def create_bon(data: BonCommandeCreate, db: Session = Depends(get_db), _: Utilis
     db.add(bc)
     db.flush()
 
+    _verifier_produits(db, [l.produit_id for l in data.lignes])
     for ligne_data in data.lignes:
-        produit = db.query(Produit).filter(Produit.id == ligne_data.produit_id).first()
-        if not produit:
-            db.rollback()
-            raise HTTPException(status_code=404, detail=f"Produit {ligne_data.produit_id} introuvable")
         db.add(LigneBonCommande(
             bon_commande_id=bc.id,
             produit_id=ligne_data.produit_id,
@@ -99,11 +108,8 @@ def update_bon(bc_id: int, data: BonCommandeUpdate, db: Session = Depends(get_db
         if not data.lignes:
             raise HTTPException(status_code=400, detail="Le bon doit contenir au moins une ligne")
         db.query(LigneBonCommande).filter(LigneBonCommande.bon_commande_id == bc_id).delete()
+        _verifier_produits(db, [l.produit_id for l in data.lignes])
         for ligne_data in data.lignes:
-            produit = db.query(Produit).filter(Produit.id == ligne_data.produit_id).first()
-            if not produit:
-                db.rollback()
-                raise HTTPException(status_code=404, detail=f"Produit {ligne_data.produit_id} introuvable")
             db.add(LigneBonCommande(
                 bon_commande_id=bc_id,
                 produit_id=ligne_data.produit_id,
@@ -136,8 +142,18 @@ def update_statut(bc_id: int, data: StatutCommandeUpdate, db: Session = Depends(
 
     # Incrémenter le stock quand le BC passe à "reçu"
     if data.statut == "reçu":
+        # Produits chargés et verrouillés en une seule requête (ordre stable : pas d'interblocage)
+        ids = {ligne.produit_id for ligne in bc.lignes}
+        produits = {
+            p.id: p
+            for p in db.query(Produit).filter(Produit.id.in_(ids)).order_by(Produit.id).with_for_update()
+        } if ids else {}
+        # Prix d'achat HT net de remise ; ramené en HT avec la TVA globale si le BC est saisi TTC.
+        # Plusieurs lignes du même produit : moyenne pondérée par les quantités.
+        taux = taux_tva_global(db) if bc.tva_incluse else 0.0
+        achats: dict[int, list[float]] = {}  # produit_id → [Σ prix × qté, Σ qté]
         for ligne in bc.lignes:
-            produit = db.query(Produit).filter(Produit.id == ligne.produit_id).first()
+            produit = produits[ligne.produit_id]
             produit.stock += ligne.quantite
             mouvement = StockMouvement(
                 produit_id=ligne.produit_id,
@@ -145,6 +161,16 @@ def update_statut(bc_id: int, data: StatutCommandeUpdate, db: Session = Depends(
                 quantite=ligne.quantite,
             )
             db.add(mouvement)
+            prix_net = float(ligne.prix_unitaire) * (1 - float(ligne.remise or 0) / 100)
+            if bc.tva_incluse:
+                prix_net = ttc_vers_ht(prix_net, taux)
+            cumul = achats.setdefault(ligne.produit_id, [0.0, 0.0])
+            cumul[0] += prix_net * float(ligne.quantite)
+            cumul[1] += float(ligne.quantite)
+        for produit_id, (montant, quantite) in achats.items():
+            # Ligne gratuite (prix nul) : le dernier prix d'achat connu est conservé
+            if quantite > 0 and montant > 0:
+                produits[produit_id].prix_achat = round(montant / quantite, 4)
 
     bc.statut = data.statut
     db.commit()

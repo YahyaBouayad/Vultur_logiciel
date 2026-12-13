@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 from typing import List
 from database import get_db
 from models.produit import Produit
@@ -37,6 +37,16 @@ def _build_recette_out(r: Recette) -> RecetteOut:
     )
 
 
+def _verifier_ingredients(db: Session, produit_ids) -> None:
+    """Vérifie en une seule requête que tous les ingrédients existent (évite une requête par ligne)."""
+    ids = set(produit_ids)
+    existants = {pid for (pid,) in db.query(Produit.id).filter(Produit.id.in_(ids))} if ids else set()
+    for pid in produit_ids:
+        if pid not in existants:
+            db.rollback()
+            raise HTTPException(status_code=404, detail=f"Ingrédient {pid} introuvable")
+
+
 def _load(recette_id: int, db: Session) -> Recette:
     r = (
         db.query(Recette)
@@ -53,7 +63,7 @@ def _load(recette_id: int, db: Session) -> Recette:
 def get_recettes(db: Session = Depends(get_db), _: Utilisateur = Depends(get_current_user)):
     recettes = (
         db.query(Recette)
-        .options(joinedload(Recette.produit), joinedload(Recette.lignes).joinedload(LigneRecette.produit))
+        .options(joinedload(Recette.produit), selectinload(Recette.lignes).joinedload(LigneRecette.produit))
         .all()
     )
     return [_build_recette_out(r) for r in recettes]
@@ -93,11 +103,8 @@ def create_recette(data: RecetteCreate, db: Session = Depends(get_db), _: Utilis
     db.flush()
 
     # Créer les lignes
+    _verifier_ingredients(db, [ligne.produit_id for ligne in data.lignes])
     for ligne in data.lignes:
-        ingredient = db.query(Produit).filter(Produit.id == ligne.produit_id).first()
-        if not ingredient:
-            db.rollback()
-            raise HTTPException(status_code=404, detail=f"Ingrédient {ligne.produit_id} introuvable")
         if ligne.quantite <= 0:
             db.rollback()
             raise HTTPException(status_code=400, detail="La quantité d'un ingrédient doit être positive")
@@ -124,11 +131,8 @@ def update_recette(recette_id: int, data: RecetteUpdate, db: Session = Depends(g
         if not data.lignes:
             raise HTTPException(status_code=400, detail="La recette doit avoir au moins un ingrédient")
         db.query(LigneRecette).filter(LigneRecette.recette_id == recette_id).delete()
+        _verifier_ingredients(db, [ligne.produit_id for ligne in data.lignes])
         for ligne in data.lignes:
-            ingredient = db.query(Produit).filter(Produit.id == ligne.produit_id).first()
-            if not ingredient:
-                db.rollback()
-                raise HTTPException(status_code=404, detail=f"Ingrédient {ligne.produit_id} introuvable")
             db.add(LigneRecette(
                 recette_id=recette_id,
                 produit_id=ligne.produit_id,

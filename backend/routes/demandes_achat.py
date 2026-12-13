@@ -21,7 +21,8 @@ STATUTS_EDITABLES = {"brouillon", "envoyée"}
 
 def _generer_numero(db: Session) -> str:
     annee_2 = str(datetime.date.today().year)[-2:]
-    p = db.query(Parametre).filter(Parametre.id == 1).with_for_update().first()
+    # populate_existing : relit les valeurs sous le verrou même si Parametre est déjà en session
+    p = db.query(Parametre).filter(Parametre.id == 1).with_for_update().populate_existing().first()
     if not p:
         p = Parametre(id=1)
         db.add(p)
@@ -78,6 +79,15 @@ def _build_out(d: DemandeAchat) -> DemandeAchatOut:
     )
 
 
+def _verifier_produits(db: Session, produit_ids) -> None:
+    """Vérifie en une seule requête que tous les produits existent (évite une requête par ligne)."""
+    ids = set(produit_ids)
+    existants = {pid for (pid,) in db.query(Produit.id).filter(Produit.id.in_(ids))} if ids else set()
+    for pid in produit_ids:
+        if pid not in existants:
+            raise HTTPException(status_code=404, detail=f"Produit {pid} introuvable")
+
+
 def _get_duree(db: Session) -> int:
     p = db.query(Parametre).filter(Parametre.id == 1).first()
     return int(p.duree_archivage_demandes) if p and p.duree_archivage_demandes else 90
@@ -122,8 +132,7 @@ def create_demande(
             raise HTTPException(status_code=400, detail="La quantité doit être positive")
         if ligne.prix_unitaire < 0:
             raise HTTPException(status_code=400, detail="Le prix unitaire ne peut pas être négatif")
-        if not db.query(Produit).filter(Produit.id == ligne.produit_id).first():
-            raise HTTPException(status_code=404, detail=f"Produit {ligne.produit_id} introuvable")
+    _verifier_produits(db, [ligne.produit_id for ligne in data.lignes])
 
     numero = _generer_numero(db)
     demande = DemandeAchat(
@@ -169,9 +178,8 @@ def update_demande(
         if not data.lignes:
             raise HTTPException(status_code=400, detail="La demande doit contenir au moins un article")
         db.query(LigneDemandeAchat).filter(LigneDemandeAchat.demande_id == demande_id).delete()
+        _verifier_produits(db, [ligne.produit_id for ligne in data.lignes])
         for ligne in data.lignes:
-            if not db.query(Produit).filter(Produit.id == ligne.produit_id).first():
-                raise HTTPException(status_code=404, detail=f"Produit {ligne.produit_id} introuvable")
             db.add(LigneDemandeAchat(
                 demande_id=demande_id,
                 produit_id=ligne.produit_id,

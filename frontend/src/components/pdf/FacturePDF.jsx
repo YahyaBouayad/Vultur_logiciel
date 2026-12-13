@@ -105,7 +105,8 @@ export function FacturePage({ facture, client, bl, produits, entreprise = {} }) 
   const primary = E.couleurPrimaire || '#0d2c6e'
   const accent  = E.couleurAccent  || '#f06020'
   const devise  = E.devise || 'MAD'
-  const tauxTVA = Number(E.tva) || 0
+  // Taux figé sur la facture à sa création (renvoyé par l'API) ; TVA des Paramètres en secours seulement
+  const tauxTVA = Number(facture.taux_tva ?? E.tva) || 0
 
   const showRemise  = E.afficherRemise !== false
   const tvaIncluse  = facture.tva_incluse === true && tauxTVA > 0

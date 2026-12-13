@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Date, Text, ForeignKey, Boolean
+from sqlalchemy import Column, Integer, String, Date, Text, ForeignKey, Boolean, Numeric
 from sqlalchemy.orm import relationship
 from database import Base
 import datetime
@@ -17,6 +17,7 @@ class Facture(Base):
     statut           = Column(String, default="émise", nullable=False)  # émise | payée | annulée
     notes            = Column(Text, nullable=True)
     tva_incluse      = Column(Boolean, default=False, nullable=False, server_default='false')
+    taux_tva         = Column(Numeric(5, 2), nullable=True)  # TVA figée à la création (NULL : Hulio, ou ancienne facture → TVA globale)
 
     bon_livraison = relationship("BonLivraison", back_populates="facture")
     client        = relationship("Client")

@@ -57,7 +57,8 @@ export default function Avoirs() {
     })
   }, [avoirs, search, filterMotif, filterClient])
 
-  const totalMontant = useMemo(() => filtered.reduce((s, a) => s + Number(a.montant_ht), 0), [filtered])
+  const totalMontant    = useMemo(() => filtered.reduce((s, a) => s + Number(a.montant_ht), 0), [filtered])
+  const totalMontantTTC = useMemo(() => filtered.reduce((s, a) => s + Number(a.montant_ttc || 0), 0), [filtered])
 
   const nomClient = (id) => clients.find(c => c.id === id)?.nom || '—'
 
@@ -67,8 +68,7 @@ export default function Avoirs() {
       const facture = { numero: avoir.facture_numero, date_emission: avoir.facture_date_emission || null }
       const client  = clients.find(c => c.id === avoir.client_id)
       const blob = await pdf(
-        <AvoirPDF avoir={avoir} facture={facture} client={client}
-          entreprise={avoir.facture_taux_tva != null ? { ...settings, tva: avoir.facture_taux_tva } : settings} />
+        <AvoirPDF avoir={avoir} facture={facture} client={client} entreprise={settings} />
       ).toBlob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -126,9 +126,20 @@ export default function Avoirs() {
     {
       title: 'Montant HT',
       dataIndex: 'montant_ht',
-      width: 140,
+      width: 130,
       align: 'right',
-      render: v => <Text strong style={{ color: '#059669' }}>{Number(v).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD</Text>,
+      render: v => <Text>{Number(v).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD</Text>,
+    },
+    {
+      title: 'Montant TTC',
+      dataIndex: 'montant_ttc',
+      width: 150,
+      align: 'right',
+      render: (v, r) => (
+        <Tooltip title={`TVA ${r.taux_tva}% : ${Number(r.montant_tva || 0).toFixed(2)} MAD${r.saisie_ttc ? ' — saisi en TTC' : ' — saisi en HT'}`}>
+          <Text strong style={{ color: '#059669' }}>{Number(v || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD</Text>
+        </Tooltip>
+      ),
     },
     {
       title: 'Note',
@@ -178,12 +189,13 @@ export default function Avoirs() {
         <Col xs={24} sm={8}>
           <Card style={{ borderRadius: 10, borderTop: '3px solid #3b82f6' }}>
             <Statistic
-              title="Montant total HT"
-              value={totalMontant.toFixed(2)}
+              title="Montant total TTC"
+              value={totalMontantTTC.toFixed(2)}
               suffix="MAD"
               valueStyle={{ color: '#3b82f6', fontWeight: 700 }}
               prefix={<EuroOutlined />}
             />
+            <Text type="secondary" style={{ fontSize: 12 }}>HT : {totalMontant.toFixed(2)} MAD</Text>
           </Card>
         </Col>
         <Col xs={24} sm={8}>
@@ -245,8 +257,13 @@ export default function Avoirs() {
                 <Text strong>Total affiché</Text>
               </Table.Summary.Cell>
               <Table.Summary.Cell align="right">
-                <Text strong style={{ color: '#059669' }}>
+                <Text strong>
                   {totalMontant.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD
+                </Text>
+              </Table.Summary.Cell>
+              <Table.Summary.Cell align="right">
+                <Text strong style={{ color: '#059669' }}>
+                  {totalMontantTTC.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD
                 </Text>
               </Table.Summary.Cell>
               <Table.Summary.Cell colSpan={2} />

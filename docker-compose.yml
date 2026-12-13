@@ -1,5 +1,5 @@
 # Utilisé uniquement pour le développement local
-# Le déploiement en production se fait via Railway.app
+# Production : docker-compose.prod.yml + Caddy (HTTPS) sur le VPS Hetzner
 
 services:
 
@@ -30,7 +30,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${DB_USER:-vultur}:${DB_PASSWORD:-vultur_dev}@db:5432/vultur_db
       SECRET_KEY: ${SECRET_KEY:-dev_secret_key_local}
-      CORS_ORIGINS: http://localhost:3000
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
       PORT: "8000"
     depends_on:
       db:

@@ -7,6 +7,10 @@ class Parametre(Base):
 
     id               = Column(Integer, primary_key=True, default=1)
     compteur_facture = Column(Integer, nullable=False, default=1)
+    compteur_avoir   = Column(Integer, nullable=False, default=1, server_default='1')  # prochain n° d'avoir (AV-année-NNNN)
+    annee_compteur_avoir = Column(Integer, nullable=True)  # année à laquelle se rapporte compteur_avoir (remise à 1 au changement d'année)
+    compteur_inventaire  = Column(Integer, nullable=False, default=1, server_default='1')  # prochain n° d'inventaire (INV-année-NNN)
+    annee_compteur_inventaire = Column(Integer, nullable=True)  # année de compteur_inventaire (remise à 1 au changement d'année)
 
     # Société
     nom       = Column(String, nullable=True)

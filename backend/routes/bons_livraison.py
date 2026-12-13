@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import func
 from typing import List, Optional
 from database import get_db
@@ -12,6 +12,7 @@ from schemas.bon_livraison import (
     BonLivraisonOut, BonLivraisonPage, StatutUpdate, EncaisserUpdate, BLEncaisseOut,
 )
 from security import get_current_user
+from utils.calculs import montant_brut_lignes
 
 router = APIRouter(prefix="/bons-livraison", tags=["Bons de livraison"])
 
@@ -67,17 +68,15 @@ def get_bls_encaisses(db: Session = Depends(get_db), _: Utilisateur = Depends(ge
     """BL réglés directement (sans facture formelle) — encaisse=True."""
     bls = (
         db.query(BonLivraison)
-        .options(joinedload(BonLivraison.lignes))
+        .options(selectinload(BonLivraison.lignes))
         .filter(BonLivraison.encaisse == True)
         .order_by(BonLivraison.date_encaissement.desc(), BonLivraison.id.desc())
         .all()
     )
     result = []
     for bl in bls:
-        montant = sum(
-            float(l.prix_unitaire) * l.quantite * (1 - float(l.remise or 0) / 100)
-            for l in bl.lignes
-        )
+        # Montant du BL tel qu'imprimé (prix des lignes, sans TVA ajoutée)
+        montant = montant_brut_lignes(bl.lignes)
         result.append(BLEncaisseOut(
             id=bl.id,
             client_id=bl.client_id,

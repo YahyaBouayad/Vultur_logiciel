@@ -241,11 +241,16 @@ export default function SuiviPaiements() {
       render: id => <Text strong>{nomClient(id)}</Text>,
     },
     {
-      title: 'Total HT',
-      dataIndex: 'montant_ht',
-      width: 140,
+      // Montant dû = TTC − avoirs TTC (paiements et solde sont en TTC)
+      title: 'Total TTC',
+      dataIndex: 'montant_ttc',
+      width: 150,
       align: 'right',
-      render: v => <Text>{fmt(v)} MAD</Text>,
+      render: (v, r) => (
+        <Tooltip title={`HT : ${fmt(r.montant_ht)} MAD${r.total_avoirs_ttc > 0 ? ` — avoirs déduits : ${fmt(r.total_avoirs_ttc)} MAD TTC` : ''}`}>
+          <Text>{fmt(v)} MAD</Text>
+        </Tooltip>
+      ),
     },
     {
       title: 'Déjà payé',
@@ -274,7 +279,7 @@ export default function SuiviPaiements() {
       key: 'prog',
       width: 140,
       render: (_, r) => {
-        const pct = r.montant_ht > 0 ? Math.round((r.montant_paye / r.montant_ht) * 100) : 0
+        const pct = r.montant_ttc > 0 ? Math.min(100, Math.round((r.montant_paye / r.montant_ttc) * 100)) : 0
         return (
           <Tooltip title={`${pct}% encaissé`}>
             <Progress
@@ -683,8 +688,8 @@ export default function SuiviPaiements() {
         {paiRow && (
           <div style={{ background: '#f8fafc', borderRadius: 8, padding: '10px 14px', marginBottom: 16 }}>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              Solde restant : <Text strong style={{ color: '#ef4444' }}>{fmt(paiRow.solde)} MAD</Text>
-              {' · '}Total : <Text strong>{fmt(paiRow.montant_ht)} MAD</Text>
+              Solde restant : <Text strong style={{ color: '#ef4444' }}>{fmt(paiRow.solde)} MAD TTC</Text>
+              {' · '}Total : <Text strong>{fmt(paiRow.montant_ttc)} MAD TTC</Text>
             </Text>
           </div>
         )}
@@ -695,7 +700,7 @@ export default function SuiviPaiements() {
           <Form.Item name="mode" label="Mode de paiement" rules={[{ required: true }]}>
             <Select options={MODE_OPTIONS} />
           </Form.Item>
-          <Form.Item name="montant" label="Montant" rules={[{ required: true }, { type: 'number', min: 0.01 }]}>
+          <Form.Item name="montant" label="Montant TTC" rules={[{ required: true }, { type: 'number', min: 0.01 }]}>
             <InputNumber style={{ width: '100%' }} min={0.01} step={0.01} precision={2} addonAfter="MAD" />
           </Form.Item>
           <Form.Item name="notes" label="Note (optionnelle)">

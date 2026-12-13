@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import func
 from typing import List, Optional
 import datetime
@@ -13,6 +13,7 @@ from models.utilisateur import Utilisateur
 from models.parametre import Parametre
 from schemas.facture import FactureOut, FactureCreate, FactureUpdate, FacturePage, StatutFactureUpdate, ImpayeOut
 from security import get_current_user
+from utils.calculs import TOLERANCE, montants_facture, montant_ttc_lignes, recalculer_statut, taux_tva_global
 
 router = APIRouter(prefix="/factures", tags=["Factures"])
 
@@ -25,14 +26,12 @@ def _get_parametre(db: Session) -> Parametre:
     return p or Parametre(id=1, compteur_facture=1)
 
 
-def _taux_tva(db: Session) -> float:
-    p = db.query(Parametre).filter(Parametre.id == 1).first()
-    return float(p.tva or 0) if p else 0.0
-
-
 def generer_numero(db: Session) -> str:
     annee_2 = str(datetime.date.today().year)[-2:]
-    p = db.query(Parametre).filter(Parametre.id == 1).with_for_update().first()
+    # populate_existing : si Parametre est déjà chargé dans la session (ex. _get_parametre dans
+    # create_facture), le SELECT … FOR UPDATE ne rafraîchirait pas l'objet en mémoire et le
+    # compteur lu pourrait être périmé (numéros en double sous concurrence).
+    p = db.query(Parametre).filter(Parametre.id == 1).with_for_update().populate_existing().first()
     if not p:
         p = Parametre(id=1, compteur_facture=1)
         db.add(p)
@@ -51,14 +50,17 @@ def calcul_niveau(jours: int) -> str:
     return "critique"
 
 
-from utils.calculs import montant_ht_facture as _montant_ht
+# Lignes du BL chargées en une requête séparée (pas de duplication de lignes)
+_OPTION_LIGNES = selectinload(Facture.bon_livraison).selectinload(BonLivraison.lignes)
 
 
-def _build_out(f, taux_tva: float = 0.0) -> FactureOut:
+def _build_out(f, taux_tva: float) -> FactureOut:
     out = FactureOut.model_validate(f)
-    out.montant_ht = _montant_ht(f, taux_tva)
-    if f.hulio:
-        out.taux_tva = float(f.hulio.taux_tva or 0)
+    m = montants_facture(f, taux_tva, avoirs=[], paiements=[])
+    out.montant_ht  = m.ht
+    out.montant_tva = m.tva
+    out.montant_ttc = m.ttc
+    out.taux_tva    = m.taux_tva
     return out
 
 
@@ -70,12 +72,15 @@ def get_impayes(db: Session = Depends(get_db), _: Utilisateur = Depends(get_curr
     tva   = float(param.tva or 0)
     factures = (
         db.query(Facture)
-        .options(joinedload(Facture.bon_livraison).joinedload(BonLivraison.lignes))
+        .options(_OPTION_LIGNES, selectinload(Facture.paiements), selectinload(Facture.avoirs))
         .filter(Facture.statut == "émise")
         .all()
     )
     result = []
     for f in factures:
+        m = montants_facture(f, tva)
+        if m.solde <= 0.01:
+            continue  # entièrement couverte par avoirs / paiements : plus rien à recouvrer
         echeance = f.date_echeance or (f.date_emission + datetime.timedelta(days=delai))
         jours = (aujourd_hui - echeance).days
         result.append(ImpayeOut(
@@ -86,7 +91,11 @@ def get_impayes(db: Session = Depends(get_db), _: Utilisateur = Depends(get_curr
             date_echeance=echeance,
             jours_retard=jours,
             niveau=calcul_niveau(jours),
-            montant_ht=_montant_ht(f, tva),
+            montant_ht=m.ht,
+            montant_ttc=m.ttc,
+            total_avoirs_ttc=m.avoirs_ttc,
+            montant_paye=m.paye,
+            solde=m.solde,
         ))
     return sorted(result, key=lambda x: x.jours_retard, reverse=True)
 
@@ -114,7 +123,7 @@ def get_factures(
 
     items = (
         db.query(Facture)
-        .options(joinedload(Facture.bon_livraison).joinedload(BonLivraison.lignes))
+        .options(_OPTION_LIGNES)
         .filter(*filters)
         .order_by(Facture.date_emission.desc(), Facture.id.desc())
         .offset(skip)
@@ -122,7 +131,7 @@ def get_factures(
         .all()
     )
 
-    tva = _taux_tva(db)
+    tva = taux_tva_global(db)
     return {"items": [_build_out(f, tva) for f in items], "total": total}
 
 
@@ -130,13 +139,13 @@ def get_factures(
 def get_facture(facture_id: int, db: Session = Depends(get_db), _: Utilisateur = Depends(get_current_user)):
     f = (
         db.query(Facture)
-        .options(joinedload(Facture.bon_livraison).joinedload(BonLivraison.lignes))
+        .options(_OPTION_LIGNES)
         .filter(Facture.id == facture_id)
         .first()
     )
     if not f:
         raise HTTPException(status_code=404, detail="Facture introuvable")
-    return _build_out(f, _taux_tva(db))
+    return _build_out(f, taux_tva_global(db))
 
 
 @router.post("", response_model=FactureOut, status_code=201)
@@ -157,6 +166,11 @@ def create_facture(data: FactureCreate, db: Session = Depends(get_db), _: Utilis
     param = _get_parametre(db)
     delai = int(param.delai_paiement or DELAI_DEFAUT)
     echeance = data.date_echeance or (datetime.date.today() + datetime.timedelta(days=delai))
+    tva = float(param.tva or 0)
+
+    # BL encaissé : le montant encaissé (brut des lignes) est considéré comme TTC → TVA incluse
+    # forcée, quelle que soit la valeur envoyée. Le paiement converti solde alors la facture.
+    tva_incluse = True if bl.encaisse else data.tva_incluse
 
     facture = Facture(
         numero=generer_numero(db),
@@ -164,20 +178,18 @@ def create_facture(data: FactureCreate, db: Session = Depends(get_db), _: Utilis
         client_id=bl.client_id,
         date_echeance=echeance,
         notes=data.notes,
-        tva_incluse=data.tva_incluse,
+        tva_incluse=tva_incluse,
+        taux_tva=tva,  # taux figé : un changement ultérieur des Paramètres ne la modifie plus
     )
     db.add(facture)
     db.flush()
 
     if bl.encaisse:
-        montant = sum(
-            float(l.prix_unitaire) * l.quantite * (1 - float(l.remise or 0) / 100)
-            for l in bl.lignes
-        )
+        # Le règlement converti vaut le brut des lignes = TTC de la facture (TVA incluse)
         db.add(Paiement(
             facture_id=facture.id,
             date=bl.date_encaissement,
-            montant=montant,
+            montant=round(montant_ttc_lignes(bl.lignes, tva_incluse, tva), 2),
             mode=bl.mode_encaissement,
             notes="Converti depuis règlement par arrangement",
         ))
@@ -188,14 +200,14 @@ def create_facture(data: FactureCreate, db: Session = Depends(get_db), _: Utilis
 
     db.commit()
     db.refresh(facture)
-    return _build_out(facture, _taux_tva(db))
+    return _build_out(facture, tva)
 
 
 @router.put("/{facture_id}", response_model=FactureOut)
 def update_facture(facture_id: int, data: FactureUpdate, db: Session = Depends(get_db), _: Utilisateur = Depends(get_current_user)):
     f = (
         db.query(Facture)
-        .options(joinedload(Facture.bon_livraison).joinedload(BonLivraison.lignes))
+        .options(_OPTION_LIGNES, selectinload(Facture.paiements), selectinload(Facture.avoirs))
         .filter(Facture.id == facture_id)
         .first()
     )
@@ -210,18 +222,28 @@ def update_facture(facture_id: int, data: FactureUpdate, db: Session = Depends(g
     if data.notes is not None:
         f.notes = data.notes or None
     # Facture Hulio : prix PPM toujours TTC, la TVA est portée par le détail Hulio
-    if data.tva_incluse is not None and f.type_facture != "hulio":
+    tva = taux_tva_global(db)
+    if data.tva_incluse is not None and f.type_facture != "hulio" and data.tva_incluse != f.tva_incluse:
         f.tva_incluse = data.tva_incluse
+        m = montants_facture(f, tva)
+        # Le nouveau TTC net des avoirs ne peut pas descendre sous ce qui est déjà encaissé
+        if m.ttc - m.avoirs_ttc < m.paye - TOLERANCE:
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Le nouveau montant TTC net ({m.ttc - m.avoirs_ttc:.2f}) serait inférieur aux paiements déjà reçus ({m.paye:.2f})",
+            )
+        recalculer_statut(f, tva)
     db.commit()
     db.refresh(f)
-    return _build_out(f, _taux_tva(db))
+    return _build_out(f, tva)
 
 
 @router.put("/{facture_id}/statut", response_model=FactureOut)
 def update_statut(facture_id: int, data: StatutFactureUpdate, db: Session = Depends(get_db), _: Utilisateur = Depends(get_current_user)):
     f = (
         db.query(Facture)
-        .options(joinedload(Facture.bon_livraison).joinedload(BonLivraison.lignes))
+        .options(_OPTION_LIGNES)
         .filter(Facture.id == facture_id)
         .first()
     )
@@ -250,8 +272,16 @@ def update_statut(facture_id: int, data: StatutFactureUpdate, db: Session = Depe
             )
         bl = f.bon_livraison
         if bl and bl.statut == "livré":
+            # Produits verrouillés en une requête (ordre stable : pas d'interblocage) et relus
+            # sous le verrou : la réintégration ne doit pas écraser un mouvement concurrent
+            ids = {ligne.produit_id for ligne in bl.lignes}
+            produits = {
+                p.id: p
+                for p in db.query(Produit).filter(Produit.id.in_(ids)).order_by(Produit.id)
+                .with_for_update().populate_existing()
+            } if ids else {}
             for ligne in bl.lignes:
-                produit = db.query(Produit).filter(Produit.id == ligne.produit_id).first()
+                produit = produits.get(ligne.produit_id)
                 if produit:
                     produit.stock += ligne.quantite
                     db.add(StockMouvement(
@@ -265,7 +295,7 @@ def update_statut(facture_id: int, data: StatutFactureUpdate, db: Session = Depe
     f.statut = data.statut
     db.commit()
     db.refresh(f)
-    return _build_out(f, _taux_tva(db))
+    return _build_out(f, taux_tva_global(db))
 
 
 @router.delete("/{facture_id}", status_code=204)

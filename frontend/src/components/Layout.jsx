@@ -6,7 +6,7 @@ import {
   UserOutlined, FileDoneOutlined, AppstoreOutlined,
   ShoppingOutlined, DatabaseOutlined, SettingOutlined,
   AccountBookOutlined, FileProtectOutlined, CreditCardOutlined,
-  ExperimentOutlined, MedicineBoxOutlined,
+  ExperimentOutlined, MedicineBoxOutlined, AuditOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useLocation, Outlet } from 'react-router-dom'
 import api from '../api/axios'
@@ -68,6 +68,7 @@ function buildMenuItems(nbRetard, nbHulio) {
       label: 'Référentiel',
       children: [
         { key: '/produits',     icon: <InboxOutlined />, label: 'Produits & Stock' },
+        { key: '/inventaire',   icon: <AuditOutlined />, label: 'Inventaire' },
         { key: '/clients',      icon: <TeamOutlined />,  label: 'Clients' },
         { key: '/fournisseurs', icon: <ShopOutlined />,  label: 'Fournisseurs' },
       ],
@@ -128,7 +129,7 @@ export default function AppLayout() {
   const openKeys = () => {
     if (['/bons-livraison', '/factures', '/avoirs'].includes(location.pathname)) return ['ventes']
     if (['/achats', '/demandes-achat'].includes(location.pathname)) return ['achats']
-    if (['/produits', '/clients', '/fournisseurs'].includes(location.pathname)) return ['referentiel']
+    if (['/produits', '/inventaire', '/clients', '/fournisseurs'].includes(location.pathname)) return ['referentiel']
     if (location.pathname === '/comptabilite') return []
     return []
   }

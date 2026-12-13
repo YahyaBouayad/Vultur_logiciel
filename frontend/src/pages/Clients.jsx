@@ -223,7 +223,9 @@ export default function Clients() {
   const totalBL = (bl) =>
     bl.lignes.reduce((s, l) => s + l.quantite * Number(l.prix_unitaire) * (1 - Number(l.remise || 0) / 100), 0)
 
-  const nomProduit = (id) => produits.find(p => p.id === id)?.nom || `Produit #${id}`
+  // Index par id : évite une recherche linéaire par ligne de tableau
+  const produitsById = useMemo(() => new Map(produits.map(p => [p.id, p])), [produits])
+  const nomProduit = (id) => produitsById.get(id)?.nom || `Produit #${id}`
 
   const histStats = useMemo(() => {
     const livres   = historique.filter(b => b.statut === 'livré')

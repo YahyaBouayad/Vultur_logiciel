@@ -8,7 +8,7 @@ import {
   CheckCircleOutlined, SendOutlined, MinusCircleOutlined,
   FileDoneOutlined, FilePdfOutlined, EditOutlined, CreditCardOutlined,
 } from '@ant-design/icons'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useImpayes } from '../context/ImpayesContext'
 import { pdf } from '@react-pdf/renderer'
@@ -41,6 +41,10 @@ export default function BonsLivraison() {
 
   const [clients, setClients]   = useState([])
   const [produits, setProduits] = useState([])
+
+  // Index par id (évite des recherches linéaires répétées dans les rendus et les colonnes)
+  const clientsById  = useMemo(() => new Map(clients.map(c => [c.id, c])), [clients])
+  const produitsById = useMemo(() => new Map(produits.map(p => [p.id, p])), [produits])
 
   const [modalOpen, setModalOpen]     = useState(false)
   const [modalMode, setModalMode]     = useState('create')
@@ -282,8 +286,10 @@ export default function BonsLivraison() {
 
   const genererFacture = async (bl) => {
     try {
-      await api.post('/factures', { bon_livraison_id: bl.id })
-      message.success('Facture générée')
+      // BL réglé directement : le montant encaissé est TTC → facture « TVA incluse »
+      // (imposé aussi par le serveur), le règlement converti la solde exactement.
+      await api.post('/factures', { bon_livraison_id: bl.id, tva_incluse: !!bl.encaisse })
+      message.success(bl.encaisse ? 'Facture payée générée (TVA incluse : montant réglé considéré TTC)' : 'Facture générée')
       navigate('/factures')
     } catch (e) {
       message.error(e.response?.data?.detail || 'Erreur')
@@ -309,7 +315,7 @@ export default function BonsLivraison() {
       dataIndex: 'client_id',
       key: 'client_id',
       render: (id) => {
-        const c = clients.find(c => c.id === id)
+        const c = clientsById.get(id)
         return <Text strong>{c?.nom || '—'}</Text>
       },
     },
@@ -375,7 +381,7 @@ export default function BonsLivraison() {
                 ? (
                   <Space size={2}>
                     <Tag color="cyan" style={{ margin: 0 }}>Réglé</Tag>
-                    <Tooltip title="Transformer en facture payée">
+                    <Tooltip title="Transformer en facture payée — TVA incluse : le montant réglé est considéré TTC">
                       <Button size="small" icon={<FileDoneOutlined />}
                         onClick={() => genererFacture(record)}
                         style={{ color: '#7c3aed', borderColor: '#7c3aed' }}
@@ -685,7 +691,7 @@ export default function BonsLivraison() {
         }
       >
         {selected && (() => {
-          const client     = clients.find(c => c.id === selected.client_id)
+          const client     = clientsById.get(selected.client_id)
           const total      = totalBL(selected)
           const qtyTotale  = selected.lignes.reduce((s, l) => s + l.quantite, 0)
           const hasRemise  = selected.lignes.some(l => Number(l.remise || 0) !== 0)
@@ -761,9 +767,13 @@ export default function BonsLivraison() {
                           {new Date(selected.date_encaissement).toLocaleDateString('fr-FR')} ·{' '}
                           {{ espèces: 'Espèces', virement: 'Virement', chèque: 'Chèque', carte: 'Carte bancaire' }[selected.mode_encaissement] || selected.mode_encaissement}
                         </Text>
+                        <br />
+                        <Text type="secondary" style={{ fontSize: 11 }}>
+                          La facture sera émise « TVA incluse » : le montant réglé est considéré TTC.
+                        </Text>
                       </div>
                       <Space>
-                        <Tooltip title="Convertir en facture payée">
+                        <Tooltip title="Convertir en facture payée — TVA incluse : le montant réglé est considéré TTC">
                           <Button size="small" icon={<FileDoneOutlined />}
                             onClick={() => { setDrawer(false); genererFacture(selected) }}
                             style={{ color: '#7c3aed', borderColor: '#7c3aed' }}>
@@ -814,7 +824,7 @@ export default function BonsLivraison() {
                     </div>
 
                     {selected.lignes.map((l, i) => {
-                      const p       = produits.find(x => x.id === l.produit_id)
+                      const p       = produitsById.get(l.produit_id)
                       const remise  = Number(l.remise || 0)
                       const sousTotal = l.quantite * Number(l.prix_unitaire) * (1 - remise / 100)
                       return (

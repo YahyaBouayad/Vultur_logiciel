@@ -49,10 +49,12 @@ class FactureOut(BaseModel):
     date_echeance: Optional[date]
     statut: str
     notes: Optional[str]
-    montant_ht: float = 0.0
+    montant_ht: float = 0.0    # avant avoirs
+    montant_tva: float = 0.0
+    montant_ttc: float = 0.0   # avant avoirs (= total du PDF)
     tva_incluse: bool = False
     type_facture: str = "standard"
-    taux_tva: Optional[float] = None  # renseigné pour les factures Hulio (sinon : TVA des paramètres)
+    taux_tva: Optional[float] = None  # taux appliqué : propre taux Hulio, sinon TVA des paramètres
     hulio: Optional[FactureHulioOut] = None
 
     class Config:
@@ -72,7 +74,11 @@ class ImpayeOut(BaseModel):
     date_echeance: Optional[date]
     jours_retard: int
     niveau: str  # normal | attention | retard | critique
-    montant_ht: float = 0.0
+    montant_ht: float = 0.0          # HT avant avoirs
+    montant_ttc: float = 0.0         # TTC avant avoirs
+    total_avoirs_ttc: float = 0.0
+    montant_paye: float = 0.0
+    solde: float = 0.0               # reste dû TTC = TTC − avoirs TTC − paiements
 
     class Config:
         from_attributes = True
