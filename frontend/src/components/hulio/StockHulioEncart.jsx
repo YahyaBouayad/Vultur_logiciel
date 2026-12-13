@@ -10,6 +10,7 @@ import dayjs from 'dayjs'
 import api from '../../api/axios'
 import RowActions from '../RowActions'
 import { fmt } from './hulioUtils'
+import { COULEURS, POLICE_TITRE, TONS_STATUT } from '../../theme'
 
 const { Text } = Typography
 
@@ -102,11 +103,11 @@ export default function StockHulioEncart({ stockHulio, produits, loading, ajoutO
     },
     {
       title: 'Stock actuel', key: 'stock', align: 'center',
-      render: (_, p) => <Text strong style={{ fontSize: 18, color: p.stockNum <= 0 ? '#dc2626' : '#1e293b' }}>{p.stockNum}</Text>,
+      render: (_, p) => <Text strong style={{ fontSize: 18, color: p.stockNum <= 0 ? TONS_STATUT.danger.couleur : COULEURS.graphite, fontFamily: POLICE_TITRE, fontWeight: 600 }}>{p.stockNum}</Text>,
     },
     {
       title: 'Besoin 30 j', key: 'b30', align: 'center',
-      render: (_, p) => <Text style={{ color: p.besoin30 > p.stockNum ? '#dc2626' : undefined }}>{p.besoin30}</Text>,
+      render: (_, p) => <Text style={{ color: p.besoin30 > p.stockNum ? TONS_STATUT.danger.couleur : undefined }}>{p.besoin30}</Text>,
     },
     {
       title: <Tooltip title="Après toutes les livraisons prévues des traitements en cours">Après livraisons prévues</Tooltip>,
@@ -166,8 +167,8 @@ export default function StockHulioEncart({ stockHulio, produits, loading, ajoutO
   return (
     <Card
       size="small"
-      style={{ borderRadius: 10, marginBottom: 20 }}
-      title={<Space><InboxOutlined /> Stock Hulio</Space>}
+      style={{ borderRadius: 20, marginBottom: 20 }}
+      title={<Space style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 20, color: COULEURS.graphite }}><InboxOutlined style={{ color: COULEURS.bleu }} /> Stock Hulio</Space>}
       extra={
         <Space wrap>
           <Button icon={<PlusOutlined />} onClick={() => { setAjoutProduitId(null); setAjoutOuvert(true) }}>

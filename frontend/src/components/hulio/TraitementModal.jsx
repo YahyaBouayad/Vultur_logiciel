@@ -8,6 +8,7 @@ import dayjs from 'dayjs'
 import api from '../../api/axios'
 import PatientHulioChamps from '../PatientHulioChamps'
 import { PATHOLOGIES, REMBOURSEMENTS, iso, toOptions, repartir } from './hulioUtils'
+import { COULEURS } from '../../theme'
 
 const { Text } = Typography
 
@@ -208,7 +209,7 @@ export default function TraitementModal({
                 />
               </Form.Item>
             ) : (
-              <div style={{ background: '#f8fafc', borderRadius: 8, padding: '12px 14px', marginBottom: 12 }}>
+              <div style={{ background: '#f7f8fa', border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 16, padding: '14px 16px', marginBottom: 12 }}>
                 <PatientHulioChamps autoFocus />
               </div>
             )}

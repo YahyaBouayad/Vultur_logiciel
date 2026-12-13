@@ -13,14 +13,15 @@ import PageEnTete from '../components/PageEnTete'
 import usePersistentState from '../hooks/usePersistentState'
 import { useSettings } from '../context/SettingsContext'
 import api from '../api/axios'
+import { COULEURS, TONS_STATUT, POLICE_TITRE } from '../theme'
 
 const { Text } = Typography
 
 function SectionTitle({ icon, children }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20, marginTop: 4 }}>
-      <span style={{ color: '#64748b', fontSize: 16 }}>{icon}</span>
-      <Text strong style={{ fontSize: 15, color: '#1e293b' }}>{children}</Text>
+      <span style={{ color: COULEURS.bleu, fontSize: 20 }}>{icon}</span>
+      <Text style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 20, color: COULEURS.graphite }}>{children}</Text>
     </div>
   )
 }
@@ -112,7 +113,7 @@ function OngletSociete({ settings, saveSettings }) {
       </Row>
 
       <Button type="primary" htmlType="submit" icon={<SaveOutlined />} size="large"
-        style={{ background: '#1e293b', borderColor: '#1e293b', marginTop: 8 }}>
+        style={{ marginTop: 8 }}>
         Enregistrer
       </Button>
 
@@ -171,11 +172,11 @@ function ComptеsBancaires({ settings, saveSettings }) {
               key={key}
               onClick={() => set('ribActif', key)}
               style={{
-                border: `2px solid ${isActif ? '#1e293b' : '#e2e8f0'}`,
-                borderRadius: 10,
+                border: `2px solid ${isActif ? COULEURS.bleuBordure : COULEURS.ligne}`,
+                borderRadius: 16,
                 padding: '14px 18px',
                 cursor: 'pointer',
-                background: isActif ? '#f8fafc' : '#fff',
+                background: isActif ? COULEURS.bleuTeinte : COULEURS.blanc,
                 transition: 'all 0.18s',
                 position: 'relative',
               }}
@@ -183,19 +184,19 @@ function ComptеsBancaires({ settings, saveSettings }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
                 <div style={{
                   width: 18, height: 18, borderRadius: '50%', flexShrink: 0,
-                  border: `2px solid ${isActif ? '#1e293b' : '#94a3b8'}`,
-                  background: isActif ? '#1e293b' : 'transparent',
+                  border: `2px solid ${isActif ? COULEURS.bleuAction : '#94a3b8'}`,
+                  background: isActif ? COULEURS.bleuAction : 'transparent',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}>
-                  {isActif && <div style={{ width: 7, height: 7, borderRadius: '50%', background: '#fff' }} />}
+                  {isActif && <div style={{ width: 7, height: 7, borderRadius: '50%', background: COULEURS.blanc }} />}
                 </div>
-                <Text strong style={{ fontSize: 13 }}>Compte {key}</Text>
+                <Text strong style={{ fontSize: 16 }}>Compte {key}</Text>
                 {isActif && (
                   <span style={{
-                    background: '#1e293b', color: '#fff', borderRadius: 6,
-                    fontSize: 12, fontWeight: 700, padding: '2px 8px', letterSpacing: 0.5,
+                    background: COULEURS.bleuAction, color: COULEURS.blanc, borderRadius: 999,
+                    fontSize: 14, fontWeight: 700, padding: '3px 12px',
                   }}>
-                    ACTIF — affiché dans les PDFs
+                    Actif — affiché dans les PDFs
                   </span>
                 )}
               </div>
@@ -224,9 +225,9 @@ function ComptеsBancaires({ settings, saveSettings }) {
         })}
       </div>
       <Button
-        type="primary" icon={<SaveOutlined />} loading={saving}
+        icon={<SaveOutlined />} loading={saving}
         onClick={handleSave}
-        style={{ background: '#1e293b', borderColor: '#1e293b', marginTop: 16 }}
+        style={{ marginTop: 16 }}
       >
         Enregistrer les comptes bancaires
       </Button>
@@ -259,7 +260,7 @@ function OngletNumerotationDA({ settings, saveSettings, annee2 }) {
   }
 
   return (
-    <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '20px 24px', marginBottom: 24 }}>
+    <div style={{ background: '#f7f8fa', border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 16, padding: '20px 24px', marginBottom: 24 }}>
       <Row gutter={24} align="middle">
         <Col span={12}>
           <div style={{ marginBottom: 12 }}>
@@ -286,11 +287,9 @@ function OngletNumerotationDA({ settings, saveSettings, annee2 }) {
                 size="large"
               />
               <Button
-                type="primary"
                 loading={saving}
                 onClick={save}
                 icon={<SaveOutlined />}
-                style={{ background: '#1e293b', borderColor: '#1e293b' }}
               >
                 Appliquer
               </Button>
@@ -319,9 +318,9 @@ function OngletNumerotationDA({ settings, saveSettings, annee2 }) {
           </Text>
           <div style={{
             display: 'inline-block',
-            background: '#1e293b', color: '#fff',
-            padding: '10px 24px', borderRadius: 8,
-            fontSize: 22, fontWeight: 700, letterSpacing: 1,
+            background: COULEURS.graphite, color: COULEURS.blanc,
+            padding: '10px 24px', borderRadius: 12,
+            fontFamily: POLICE_TITRE, fontSize: 22, fontWeight: 600, letterSpacing: 1,
           }}>
             {prefixe}-{String(compteurInput).padStart(3, '0')}/{annee2}
           </div>
@@ -393,11 +392,10 @@ function OngletFacturation({ settings, saveSettings }) {
         </Col>
         <Col span={16}>
           <div style={{
-            background: tvaActuelle > 0 ? '#fefce8' : '#f0fdf4',
-            border: `1px solid ${tvaActuelle > 0 ? '#fde047' : '#86efac'}`,
-            borderRadius: 8, padding: '10px 16px', marginBottom: 24,
+            background: tvaActuelle > 0 ? TONS_STATUT.alerte.fond : TONS_STATUT.succes.fond,
+            borderRadius: 12, padding: '10px 16px', marginBottom: 24,
           }}>
-            <Text strong style={{ color: tvaActuelle > 0 ? '#854d0e' : '#166534' }}>
+            <Text strong style={{ color: tvaActuelle > 0 ? TONS_STATUT.alerte.couleur : TONS_STATUT.succes.couleur }}>
               {tvaActuelle > 0
                 ? `TVA à ${tvaActuelle}% — Les factures afficheront le montant HT, la TVA (${tvaActuelle}%) et le Total TTC.`
                 : 'TVA à 0% — Les factures affichent "TVA 0%" mais restent conformes (exonération).'}
@@ -411,7 +409,7 @@ function OngletFacturation({ settings, saveSettings }) {
       {/* Numérotation factures */}
       <SectionTitle icon={<FileTextOutlined />}>Numérotation des factures</SectionTitle>
 
-      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '20px 24px', marginBottom: 24 }}>
+      <div style={{ background: '#f7f8fa', border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 16, padding: '20px 24px', marginBottom: 24 }}>
         <Row gutter={24} align="middle">
           <Col span={12}>
             <div style={{ marginBottom: 6 }}>
@@ -430,11 +428,9 @@ function OngletFacturation({ settings, saveSettings }) {
                 size="large"
               />
               <Button
-                type="primary"
                 icon={<SaveOutlined />}
                 loading={compteurLoading}
                 onClick={saveCompteur}
-                style={{ background: '#1e293b', borderColor: '#1e293b' }}
               >
                 Appliquer
               </Button>
@@ -447,9 +443,9 @@ function OngletFacturation({ settings, saveSettings }) {
               </Text>
               <div style={{
                 display: 'inline-block',
-                background: '#1e293b', color: '#fff',
-                padding: '10px 24px', borderRadius: 8,
-                fontSize: 22, fontWeight: 700, letterSpacing: 1,
+                background: COULEURS.graphite, color: COULEURS.blanc,
+                padding: '10px 24px', borderRadius: 12,
+                fontFamily: POLICE_TITRE, fontSize: 22, fontWeight: 600, letterSpacing: 1,
               }}>
                 FAC-{compteurInput}/{annee2}
               </div>
@@ -494,8 +490,7 @@ function OngletFacturation({ settings, saveSettings }) {
         </Col>
       </Row>
 
-      <Button type="primary" htmlType="submit" icon={<SaveOutlined />} size="large"
-        style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+      <Button type="primary" htmlType="submit" icon={<SaveOutlined />} size="large">
         Enregistrer
       </Button>
     </Form>
@@ -847,7 +842,7 @@ function OngletPDF({ settings, saveSettings }) {
       </Row>
 
       <Button onClick={handleSaveTextes} icon={<SaveOutlined />} type="primary"
-        style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+        style={{ background: COULEURS.graphite, borderColor: COULEURS.graphite }}>
         Enregistrer les textes
       </Button>
     </div>
@@ -891,8 +886,7 @@ function OngletCompte() {
       <Form.Item name="confirmation" label="Confirmer le nouveau mot de passe" rules={[{ required: true }]}>
         <Input.Password />
       </Form.Item>
-      <Button type="primary" htmlType="submit" icon={<SaveOutlined />} loading={loading} size="large"
-        style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+      <Button type="primary" htmlType="submit" icon={<SaveOutlined />} loading={loading} size="large">
         Changer le mot de passe
       </Button>
     </Form>
@@ -1064,7 +1058,7 @@ function OngletOfficine({ settings, saveSettings }) {
       </Text>
       <div>
         <Button type="primary" htmlType="submit" icon={<SaveOutlined />} size="large" loading={saving}
-          style={{ background: '#1e293b', borderColor: '#1e293b', marginTop: 20 }}>
+          style={{ marginTop: 20 }}>
           Enregistrer
         </Button>
       </div>
@@ -1135,10 +1129,10 @@ export default function Parametres() {
       <PageEnTete
         titre="Paramètres"
         sousTitre="Informations de votre société, factures, PDF et mot de passe"
-        icone={<SafetyOutlined style={{ color: '#64748b' }} />}
+        icone={<SafetyOutlined style={{ color: COULEURS.texteSecond }} />}
       />
 
-      <Card style={{ borderRadius: 10, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}
+      <Card style={{ borderRadius: 20, border: `1px solid ${COULEURS.ligneDouce}`, boxShadow: 'none' }}
         styles={{ body: { padding: '24px 32px' } }}>
         <Tabs items={tabItems} activeKey={ongletActif} onChange={setOnglet} size="large" />
       </Card>

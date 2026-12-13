@@ -15,6 +15,7 @@ import RowActions from '../components/RowActions'
 import PageEnTete from '../components/PageEnTete'
 import useActionUrl from '../hooks/useActionUrl'
 import usePersistentState from '../hooks/usePersistentState'
+import { COULEURS, TONS_STATUT } from '../theme'
 
 const { Text } = Typography
 const { Option } = Select
@@ -301,7 +302,7 @@ export default function Production() {
                 <Tag color={taux === 0 ? 'green' : taux < 5 ? 'orange' : 'red'}>
                   {taux.toFixed(1)} %
                 </Tag>
-                <div style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>
+                <div style={{ fontSize: 14, color: COULEURS.texteSecond, marginTop: 2 }}>
                   {s.count} fabrication{s.count > 1 ? 's' : ''}
                 </div>
               </div>
@@ -359,7 +360,7 @@ export default function Production() {
       dataIndex: 'nombre_batches',
       key: 'batches',
       width: 100,
-      render: (v) => <Tag color="purple">{fmtNum(v)} batch(es)</Tag>,
+      render: (v) => <Tag color="blue">{fmtNum(v)} batch(es)</Tag>,
     },
     {
       title: 'Quantité produite',
@@ -367,11 +368,11 @@ export default function Production() {
       width: 160,
       render: (_, r) => (
         <div>
-          <Text strong style={{ color: '#10b981' }}>
+          <Text strong style={{ color: TONS_STATUT.succes.couleur }}>
             +{fmtQte(r.quantite_reelle, r.produit_unite)}
           </Text>
           {r.perte > 0 && (
-            <div style={{ fontSize: 13, color: '#64748b' }}>
+            <div style={{ fontSize: 14, color: COULEURS.texteSecond }}>
               théorique : {fmtQte(r.quantite_produite, r.produit_unite)}
             </div>
           )}
@@ -392,8 +393,8 @@ export default function Production() {
       width: 160,
       render: (_, r) => r.cout_production > 0 ? (
         <div>
-          <Text strong style={{ color: '#8b5cf6' }}>{r.cout_production.toFixed(2)} MAD</Text>
-          <div style={{ fontSize: 13, color: '#64748b' }}>
+          <Text strong style={{ color: COULEURS.graphite }}>{r.cout_production.toFixed(2)} MAD</Text>
+          <div style={{ fontSize: 14, color: COULEURS.texteSecond }}>
             {r.cout_unitaire.toFixed(3)} MAD / {r.produit_unite}
           </div>
         </div>
@@ -456,8 +457,7 @@ export default function Production() {
           <Button icon={<PlusOutlined />} onClick={openNewRecette}>
             Nouvelle recette
           </Button>
-          <Button type="primary" icon={<ThunderboltOutlined />} onClick={openFabriquerChoix}
-            style={{ background: '#10b981', borderColor: '#10b981' }}>
+          <Button type="primary" icon={<ThunderboltOutlined />} onClick={openFabriquerChoix}>
             Lancer une fabrication
           </Button>
         </>}
@@ -471,7 +471,7 @@ export default function Production() {
             key: 'recettes',
             label: <span><ExperimentOutlined /> Recettes ({recettes.length})</span>,
             children: (
-              <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+              <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
                 <Table
                   columns={recetteColumns}
                   dataSource={recettes}
@@ -488,7 +488,7 @@ export default function Production() {
             key: 'historique',
             label: <span><HistoryOutlined /> Historique ({ordres.length})</span>,
             children: (
-              <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+              <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
                 <Table
                   columns={ordreColumns}
                   dataSource={ordres}
@@ -518,7 +518,7 @@ export default function Production() {
         <Form form={recetteForm} layout="vertical" onFinish={handleSaveRecette} style={{ marginTop: 16 }}>
           {!editingRecette && (
             <>
-              <Divider titlePlacement="start" style={{ fontSize: 14, color: '#64748b', marginTop: 0 }}>
+              <Divider titlePlacement="start" style={{ fontSize: 15, color: COULEURS.texteSecond, marginTop: 0 }}>
                 Produit fini (nouveau produit)
               </Divider>
               <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
@@ -580,7 +580,7 @@ export default function Production() {
             </Row>
           )}
 
-          <Divider titlePlacement="start" style={{ fontSize: 14, color: '#64748b' }}>
+          <Divider titlePlacement="start" style={{ fontSize: 15, color: COULEURS.texteSecond }}>
             Ingrédients
           </Divider>
 
@@ -649,7 +649,7 @@ export default function Production() {
         onCancel={() => setFabModal(false)}
         onOk={() => fabForm.submit()}
         okText="Lancer la production"
-        okButtonProps={{ disabled: !fabRecette, style: fabRecette ? { background: '#10b981', borderColor: '#10b981' } : undefined }}
+        okButtonProps={{ disabled: !fabRecette, size: 'large' }}
         cancelText="Annuler"
         confirmLoading={fabLoading}
         destroyOnHidden
@@ -676,8 +676,8 @@ export default function Production() {
           <Alert type="info" showIcon title="Choisissez la recette à fabriquer pour voir les ingrédients nécessaires." />
         )}
         {fabRecette && (
-          <div style={{ background: '#f8fafc', borderRadius: 8, padding: 12, marginBottom: 16, border: '1px solid #e2e8f0' }}>
-            <Text type="secondary" style={{ fontSize: 13 }}>
+          <div style={{ background: COULEURS.bleuTeinte, borderRadius: 16, padding: '14px 16px', marginBottom: 16, border: `1px solid ${COULEURS.bleuBordure}` }}>
+            <Text type="secondary" style={{ fontSize: 15 }}>
               Recette — {fmtQte(fabRecette.quantite_produite, fabRecette.produit_unite)} par batch
             </Text>
             <div style={{ marginTop: 8 }}>
@@ -685,7 +685,7 @@ export default function Production() {
                 const totalRequis = parseFloat(l.quantite) * nbBatches
                 const insuffisant = parseFloat(l.produit_stock) < totalRequis
                 return (
-                  <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 2 }}>
+                  <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 4, gap: 12 }}>
                     <Text>{l.produit_nom}</Text>
                     <Text type={insuffisant ? 'danger' : 'secondary'}>
                       stock : {fmtQte(l.produit_stock, l.produit_unite)} | requis : {fmtQte(totalRequis, l.produit_unite)}

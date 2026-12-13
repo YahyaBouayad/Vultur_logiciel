@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button, Dropdown, Modal, Space, Typography } from 'antd'
-import { EllipsisOutlined, ExclamationCircleOutlined } from '@ant-design/icons'
+import { ExclamationCircleOutlined } from '@ant-design/icons'
+import { COULEURS, TONS_STATUT } from '../theme'
 
 const { Text } = Typography
 
@@ -94,8 +95,12 @@ export default function RowActions({ principales = [], autres = [], size = 'midd
               },
             }}
           >
-            <Button size={size} onClick={stop} icon={<EllipsisOutlined />} iconPlacement="end">
-              Plus
+            <Button
+              size={size}
+              onClick={stop}
+              style={{ height: 44, borderWidth: 2, borderColor: COULEURS.ligne, color: COULEURS.graphite, paddingInline: 16 }}
+            >
+              Plus <span aria-hidden="true" style={{ marginLeft: 2, fontWeight: 700 }}>⋯</span>
             </Button>
           </Dropdown>
         )}
@@ -105,7 +110,7 @@ export default function RowActions({ principales = [], autres = [], size = 'midd
         open={!!aConfirmer}
         title={
           <Space>
-            <ExclamationCircleOutlined style={{ color: aConfirmer?.danger ? '#dc2626' : '#d97706' }} />
+            <ExclamationCircleOutlined style={{ color: aConfirmer?.danger ? TONS_STATUT.danger.couleur : TONS_STATUT.alerte.couleur }} />
             {aConfirmer?.confirm?.titre || 'Confirmer ?'}
           </Space>
         }

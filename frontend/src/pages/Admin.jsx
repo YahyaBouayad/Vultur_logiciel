@@ -1,6 +1,7 @@
 import { Tabs, Table, Typography, Spin, Tag, Alert } from 'antd'
 import { useEffect, useState } from 'react'
 import api from '../api/axios'
+import { COULEURS, POLICE_TITRE } from '../theme'
 
 const { Title, Text } = Typography
 
@@ -26,8 +27,8 @@ function AutoTable({ data, error }) {
   return (
     <Table
       columns={columns}
-      dataSource={data}
-      rowKey={(r, i) => r.id ?? i}
+      dataSource={data.map((r, i) => ({ ...r, __cle: r.id ?? `ligne-${i}` }))}
+      rowKey="__cle"
       size="small"
       scroll={{ x: true }}
       pagination={{ pageSize: 20, showTotal: (t) => `${t} ligne(s)` }}
@@ -93,8 +94,8 @@ export default function Admin() {
       <span>
         {label}
         {error
-          ? <Tag color="error" style={{ marginLeft: 6, fontSize: 10 }}>!</Tag>
-          : <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>({data.length})</Text>
+          ? <Tag color="error" style={{ marginLeft: 6, fontSize: 13 }}>Erreur</Tag>
+          : <Text type="secondary" style={{ fontSize: 14, marginLeft: 6 }}>({data.length})</Text>
         }
       </span>
     ),
@@ -103,10 +104,10 @@ export default function Admin() {
 
   return (
     <div>
-      <Title level={4} style={{ marginBottom: 20, color: '#1e293b' }}>
+      <Title level={2} style={{ marginBottom: 20, color: COULEURS.graphite, fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 30 }}>
         Admin — Contenu des tables
       </Title>
-      <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
         {loading
           ? <Spin style={{ display: 'block', margin: '60px auto' }} />
           : <Tabs items={tabItems} type="card" />

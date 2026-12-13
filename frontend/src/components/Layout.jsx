@@ -1,109 +1,84 @@
 import { Suspense, useEffect, useState } from 'react'
-import { Layout, Menu, Avatar, Dropdown, Typography, Spin } from 'antd'
-import {
-  DashboardOutlined, InboxOutlined, TeamOutlined, ShopOutlined,
-  FileTextOutlined, ShoppingCartOutlined, LogoutOutlined,
-  UserOutlined, FileDoneOutlined, AppstoreOutlined,
-  ShoppingOutlined, DatabaseOutlined, SettingOutlined,
-  AccountBookOutlined, FileProtectOutlined, CreditCardOutlined,
-  ExperimentOutlined, MedicineBoxOutlined, AuditOutlined,
-} from '@ant-design/icons'
+import { Layout, Avatar, Dropdown, Typography, Spin } from 'antd'
+import { LogoutOutlined, SettingOutlined } from '@ant-design/icons'
 import { useNavigate, useLocation, Outlet } from 'react-router-dom'
 import api from '../api/axios'
 import { useAuth } from '../context/AuthContext'
 import { useImpayes } from '../context/ImpayesContext'
 import RechercheGlobale from './RechercheGlobale'
 import BoutonNouveau from './BoutonNouveau'
+import { COULEURS, POLICE_TITRE } from '../theme'
 
 const { Sider, Header, Content } = Layout
 const { Text } = Typography
 
-const LARGEUR_MENU = 232
+const LARGEUR_MENU = 264
 
-// Groupes du menu et pages qu'ils contiennent (sert à ouvrir le bon groupe selon la page)
-const GROUPES = {
-  ventes: ['/bons-livraison', '/factures', '/suivi-paiements', '/avoirs', '/clients'],
-  achats: ['/demandes-achat', '/achats', '/fournisseurs'],
-  stock:  ['/produits', '/inventaire', '/production'],
-}
+// Menu à plat, groupes toujours ouverts : aucun clic pour « déplier » une rubrique.
+const GROUPES_MENU = [
+  { titre: null, items: [
+    { key: '/dashboard', label: 'Tableau de bord' },
+  ] },
+  { titre: 'Ventes', items: [
+    { key: '/bons-livraison',  label: 'Bons de livraison' },
+    { key: '/factures',        label: 'Factures', badge: 'retard' },
+    { key: '/suivi-paiements', label: 'Encaissements' },
+    { key: '/avoirs',          label: 'Avoirs' },
+    { key: '/clients',         label: 'Clients' },
+  ] },
+  { titre: 'Achats', items: [
+    { key: '/demandes-achat', label: "Demandes d’achat" },
+    { key: '/achats',         label: 'Bons de commande' },
+    { key: '/fournisseurs',   label: 'Fournisseurs' },
+  ] },
+  { titre: 'Stock', items: [
+    { key: '/produits',   label: 'Produits' },
+    { key: '/inventaire', label: 'Inventaire' },
+    { key: '/production', label: 'Production' },
+  ] },
+  { titre: 'Suivi', items: [
+    { key: '/suivi-hulio',  label: 'Suivi Hulio', badge: 'hulio' },
+    { key: '/comptabilite', label: 'Comptabilité' },
+  ] },
+]
 
-const groupeDe = chemin =>
-  Object.keys(GROUPES).find(g => GROUPES[g].includes(chemin)) || null
-
-function BadgeCount({ count }) {
+function Pastille({ count }) {
   if (!count) return null
   return (
-    <span style={{
-      background: '#ef4444', color: '#fff', borderRadius: 10,
-      fontSize: 12, fontWeight: 700, padding: '1px 7px', marginLeft: 6, lineHeight: '18px',
-    }}>
+    <span
+      aria-label={`${count} à traiter`}
+      style={{
+        minWidth: 26, height: 26, borderRadius: 13, background: COULEURS.bleu, color: '#fff',
+        fontSize: 14, fontWeight: 700, display: 'inline-flex', alignItems: 'center',
+        justifyContent: 'center', padding: '0 7px', boxSizing: 'border-box', flexShrink: 0,
+      }}
+    >
       {count}
     </span>
   )
 }
 
-function buildMenuItems(nbRetard, nbHulio) {
-  return [
-    {
-      key: '/dashboard',
-      icon: <DashboardOutlined />,
-      label: 'Tableau de bord',
-    },
-    {
-      key: 'ventes',
-      icon: <ShoppingOutlined />,
-      label: 'Ventes',
-      children: [
-        { key: '/bons-livraison', icon: <FileTextOutlined />, label: 'Bons de livraison' },
-        {
-          key: '/factures',
-          icon: <FileDoneOutlined />,
-          label: (
-            <span style={{ display: 'flex', alignItems: 'center' }}>
-              Factures <BadgeCount count={nbRetard} />
-            </span>
-          ),
-        },
-        { key: '/suivi-paiements', icon: <CreditCardOutlined />,  label: 'Encaissements' },
-        { key: '/avoirs',          icon: <FileProtectOutlined />, label: 'Avoirs' },
-        { key: '/clients',         icon: <TeamOutlined />,        label: 'Clients' },
-      ],
-    },
-    {
-      key: 'achats',
-      icon: <ShoppingCartOutlined />,
-      label: 'Achats',
-      children: [
-        { key: '/demandes-achat', icon: <FileTextOutlined />, label: 'Demandes d\'achat' },
-        { key: '/achats',         icon: <AppstoreOutlined />, label: 'Bons de commande' },
-        { key: '/fournisseurs',   icon: <ShopOutlined />,     label: 'Fournisseurs' },
-      ],
-    },
-    {
-      key: 'stock',
-      icon: <DatabaseOutlined />,
-      label: 'Stock',
-      children: [
-        { key: '/produits',   icon: <InboxOutlined />,      label: 'Produits' },
-        { key: '/inventaire', icon: <AuditOutlined />,      label: 'Inventaire' },
-        { key: '/production', icon: <ExperimentOutlined />, label: 'Production' },
-      ],
-    },
-    {
-      key: '/suivi-hulio',
-      icon: <MedicineBoxOutlined />,
-      label: (
-        <span style={{ display: 'flex', alignItems: 'center' }}>
-          Suivi Hulio <BadgeCount count={nbHulio} />
-        </span>
-      ),
-    },
-    {
-      key: '/comptabilite',
-      icon: <AccountBookOutlined />,
-      label: 'Comptabilité',
-    },
-  ]
+function ElementMenu({ actif, label, count, onClick, icone }) {
+  return (
+    <button
+      type="button"
+      className="vultur-menu-item"
+      aria-current={actif ? 'page' : undefined}
+      onClick={onClick}
+    >
+      {icone ?? (
+        <span
+          aria-hidden="true"
+          style={{
+            width: 8, height: 8, borderRadius: 4, flexShrink: 0,
+            background: actif ? COULEURS.bleu : 'transparent',
+          }}
+        />
+      )}
+      <span style={{ flex: 1 }}>{label}</span>
+      <Pastille count={count} />
+    </button>
+  )
 }
 
 export default function AppLayout() {
@@ -120,18 +95,7 @@ export default function AppLayout() {
     api.get('/hulio/alertes').then(r => setNbHulio(r.data.total)).catch(() => {})
   }, [location.pathname])
 
-  // Groupes ouverts : le groupe de la page courante s'ouvre automatiquement à chaque
-  // changement de page ; les groupes ouverts à la main par l'utilisateur restent ouverts.
-  const [openKeys, setOpenKeys] = useState(() => {
-    const g = groupeDe(location.pathname)
-    return g ? [g] : []
-  })
-  const [cheminPrecedent, setCheminPrecedent] = useState(location.pathname)
-  if (cheminPrecedent !== location.pathname) {
-    setCheminPrecedent(location.pathname)
-    const g = groupeDe(location.pathname)
-    if (g && !openKeys.includes(g)) setOpenKeys([...openKeys, g])
-  }
+  const compteurs = { retard: nbRetard, hulio: nbHulio }
 
   const userMenu = {
     items: [
@@ -145,14 +109,14 @@ export default function AppLayout() {
     ],
   }
 
-  const surParametres = location.pathname === '/parametres'
+  const initiale = (user?.nom || '?').trim().charAt(0).toUpperCase()
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Sider
         width={LARGEUR_MENU}
         style={{
-          background: '#1e293b',
+          background: COULEURS.menuFond,
           position: 'fixed',
           height: '100vh',
           left: 0,
@@ -160,78 +124,63 @@ export default function AppLayout() {
           zIndex: 20,
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-          <div style={{ padding: '20px 20px 14px', borderBottom: '1px solid #334155', flexShrink: 0 }}>
-            <Text style={{ color: '#fff', fontSize: 22, fontWeight: 700, letterSpacing: 1 }}>
-              Vultur
-            </Text>
+        <nav
+          aria-label="Menu principal"
+          style={{ display: 'flex', flexDirection: 'column', height: '100vh', padding: '20px 16px 14px', boxSizing: 'border-box', color: '#fff' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '0 10px', marginBottom: 16, flexShrink: 0 }}>
+            <span
+              aria-hidden="true"
+              style={{ width: 38, height: 38, borderRadius: 12, background: COULEURS.bleu, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l8 13 8-13" /></svg>
+            </span>
+            <span style={{ fontFamily: POLICE_TITRE, fontWeight: 700, fontSize: 26, letterSpacing: -0.5 }}>Vultur</span>
           </div>
 
-          <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
-            <Menu
-              mode="inline"
-              selectedKeys={[location.pathname]}
-              openKeys={openKeys}
-              onOpenChange={setOpenKeys}
-              onClick={({ key }) => {
-                if (key.startsWith('/')) navigate(key)
-              }}
-              items={buildMenuItems(nbRetard, nbHulio)}
-              style={{ background: '#1e293b', border: 'none', marginTop: 8, fontSize: 15 }}
-              theme="dark"
+          <div className="vultur-menu-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {GROUPES_MENU.map((g, i) => (
+              <div key={g.titre || i} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {g.titre && (
+                  <div style={{ padding: '0 12px 2px', color: COULEURS.menuTitres, fontSize: 14 }}>{g.titre}</div>
+                )}
+                {g.items.map(it => (
+                  <ElementMenu
+                    key={it.key}
+                    label={it.label}
+                    actif={location.pathname === it.key}
+                    count={it.badge ? compteurs[it.badge] : 0}
+                    onClick={() => navigate(it.key)}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+
+          {/* Paramètres en bas (la page Admin n'a pas de lien : accès direct par /admin) */}
+          <div style={{ flexShrink: 0, borderTop: `1px solid ${COULEURS.menuLigne}`, paddingTop: 10, marginTop: 10 }}>
+            <ElementMenu
+              label="Paramètres"
+              actif={location.pathname === '/parametres'}
+              onClick={() => navigate('/parametres')}
+              icone={<SettingOutlined aria-hidden="true" style={{ fontSize: 18, width: 8, display: 'flex', justifyContent: 'center' }} />}
             />
           </div>
-
-          {/* Bouton Paramètres (la page Admin n'a plus de lien : accès direct par /admin) */}
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={() => navigate('/parametres')}
-            onKeyDown={e => { if (e.key === 'Enter') navigate('/parametres') }}
-            style={{
-              flexShrink: 0,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              padding: '14px 24px',
-              cursor: 'pointer',
-              color: surParametres ? '#fff' : '#94a3b8',
-              background: surParametres ? '#334155' : 'transparent',
-              transition: 'all 0.2s',
-              borderTop: '1px solid #334155',
-            }}
-            onMouseEnter={e => {
-              if (!surParametres) {
-                e.currentTarget.style.background = '#273549'
-                e.currentTarget.style.color = '#e2e8f0'
-              }
-            }}
-            onMouseLeave={e => {
-              if (!surParametres) {
-                e.currentTarget.style.background = 'transparent'
-                e.currentTarget.style.color = '#94a3b8'
-              }
-            }}
-          >
-            <SettingOutlined style={{ fontSize: 16 }} />
-            <span style={{ fontSize: 15 }}>Paramètres</span>
-          </div>
-        </div>
+        </nav>
       </Sider>
 
       <Layout style={{ marginLeft: LARGEUR_MENU }}>
         <Header
           style={{
-            background: '#fff',
-            padding: '0 24px',
+            background: COULEURS.fond,
+            padding: '18px 32px 0',
             display: 'flex',
             alignItems: 'center',
             gap: 16,
-            borderBottom: '1px solid #f0f0f0',
             position: 'sticky',
             top: 0,
             zIndex: 10,
-            height: 68,
+            height: 'auto',
             lineHeight: 'normal',
           }}
         >
@@ -242,14 +191,18 @@ export default function AppLayout() {
           <BoutonNouveau />
 
           <Dropdown menu={userMenu} placement="bottomRight" trigger={['click']}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', flexShrink: 0 }}>
-              <Avatar icon={<UserOutlined />} style={{ background: '#3b82f6' }} />
-              <Text strong style={{ fontSize: 15 }}>{user?.nom}</Text>
-            </div>
+            <button
+              type="button"
+              aria-label="Mon compte"
+              style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', flexShrink: 0, border: 'none', background: 'transparent', font: 'inherit', minHeight: 44, padding: '0 4px' }}
+            >
+              <Avatar size={40} style={{ background: COULEURS.graphite, fontWeight: 700 }}>{initiale}</Avatar>
+              <Text strong style={{ fontSize: 16 }}>{user?.nom}</Text>
+            </button>
           </Dropdown>
         </Header>
 
-        <Content style={{ margin: '24px', minHeight: 'calc(100vh - 116px)' }}>
+        <Content style={{ padding: '24px 32px 40px', minHeight: 'calc(100vh - 90px)' }}>
           <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}><Spin size="large" /></div>}>
             <Outlet />
           </Suspense>

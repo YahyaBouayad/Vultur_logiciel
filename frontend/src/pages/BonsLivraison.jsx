@@ -1,7 +1,7 @@
 import {
   Table, Button, Input, Space, Typography, Modal, Form,
   Select, InputNumber, message, Tooltip, Drawer,
-  Divider, Badge, Empty, Tag, DatePicker, Card, Alert,
+  Divider, Empty, Tag, DatePicker, Card, Alert,
 } from 'antd'
 import {
   PlusOutlined, SearchOutlined, DeleteOutlined,
@@ -22,12 +22,14 @@ import RowActions from '../components/RowActions'
 import PageEnTete from '../components/PageEnTete'
 import useActionUrl, { versEntier } from '../hooks/useActionUrl'
 import usePersistentState from '../hooks/usePersistentState'
+import NomCellule from '../components/NomCellule'
+import StatutPill from '../components/StatutPill'
+import { STATUT_BL } from '../utils/statuts'
+import { COULEURS, TONS_STATUT, POLICE_TITRE } from '../theme'
 
 const { Text } = Typography
 
 const PAGE_SIZE   = 50
-const statutColor = { brouillon: 'default', validé: 'processing', livré: 'success' }
-const statutLabel = { brouillon: 'Brouillon', validé: 'Validé', livré: 'Livré' }
 const MODES_LABEL = { espèces: 'Espèces', virement: 'Virement', chèque: 'Chèque', carte: 'Carte bancaire' }
 
 const LIGNE_VIDE = () => ({ produit_id: null, quantite: 1, prix_unitaire: 0, remise: 0 })
@@ -529,8 +531,8 @@ export default function BonsLivraison() {
       title: 'N°',
       dataIndex: 'id',
       key: 'id',
-      width: 80,
-      render: (v) => <Text code style={{ fontSize: 14 }}>#{v}</Text>,
+      width: 90,
+      render: (v) => <Text code style={{ fontSize: 14, whiteSpace: 'nowrap' }}>#{v}</Text>,
     },
     {
       title: 'Client',
@@ -538,7 +540,7 @@ export default function BonsLivraison() {
       key: 'client_id',
       render: (id) => {
         const c = clientsById.get(id)
-        return <Text strong>{c?.nom || '—'}</Text>
+        return <NomCellule nom={c?.nom} />
       },
     },
     {
@@ -555,12 +557,12 @@ export default function BonsLivraison() {
       width: 190,
       render: (v, r) => (
         <Space size={4} wrap>
-          <Badge status={statutColor[v]} text={statutLabel[v]} />
+          <StatutPill ton={STATUT_BL[v]?.ton} taille="petit">{STATUT_BL[v]?.libelle ?? v}</StatutPill>
           {v === 'livré' && (r.facture_id
-            ? <Tag color="green" style={{ margin: 0 }}>Facturé</Tag>
+            ? <StatutPill ton="succes" taille="petit">Facturé</StatutPill>
             : r.encaisse
-              ? <Tag color="cyan" style={{ margin: 0 }}>Réglé sans facture</Tag>
-              : <Tag color="orange" style={{ margin: 0 }}>À facturer</Tag>)}
+              ? <StatutPill ton="info" taille="petit">Réglé sans facture</StatutPill>
+              : <StatutPill ton="alerte" taille="petit">À facturer</StatutPill>)}
         </Space>
       ),
     },
@@ -580,6 +582,7 @@ export default function BonsLivraison() {
       title: 'Actions',
       key: 'actions',
       width: 300,
+      fixed: 'right',
       render: (_, record) => {
         const a = actionsBL(record)
         return <RowActions principales={[{ ...a.principale, primary: true }]} autres={a.autres} />
@@ -603,17 +606,16 @@ export default function BonsLivraison() {
       <PageEnTete
         titre="Bons de livraison"
         actions={
-          <Button type="primary" size="large" icon={<PlusOutlined />} onClick={() => openAdd()}
-            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+          <Button type="primary" size="large" icon={<PlusOutlined />} onClick={() => openAdd()}>
             Nouveau bon de livraison
           </Button>
         }
       />
 
-      <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
         <Space style={{ marginBottom: 16 }} wrap>
           <Input
-            prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+            prefix={<SearchOutlined style={{ color: COULEURS.texteSecond }} />}
             placeholder="Rechercher par N°..."
             value={search}
             onChange={(e) => handleSearchChange(e.target.value)}
@@ -652,6 +654,7 @@ export default function BonsLivraison() {
           dataSource={bons}
           rowKey="id"
           loading={loading}
+          scroll={{ x: 'max-content' }}
           onRow={(record) => ({
             onClick: () => ouvrirDetail(record),
             style: { cursor: 'pointer' },
@@ -674,7 +677,7 @@ export default function BonsLivraison() {
         open={!!lef}
         title={
           <Space>
-            <ThunderboltOutlined style={{ color: '#1e293b' }} />
+            <ThunderboltOutlined style={{ color: COULEURS.graphite }} />
             {lef?.rapport ? `Livrer et facturer — BL #${blLef?.id} : arrêté` : `Livrer et facturer le BL #${blLef?.id} ?`}
           </Space>
         }
@@ -696,15 +699,14 @@ export default function BonsLivraison() {
           ),
         ] : [
           <Button key="non" size="large" disabled={lef?.enCours} onClick={() => setLef(null)}>Non, revenir</Button>,
-          <Button key="oui" size="large" type="primary" loading={lef?.enCours} onClick={lancerLivrerFacturer}
-            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+          <Button key="oui" size="large" type="primary" loading={lef?.enCours} onClick={lancerLivrerFacturer}>
             Oui, livrer et facturer
           </Button>,
         ]}
       >
         {blLef && !lef.rapport && (
           <div style={{ fontSize: 15 }}>
-            <div style={{ background: '#f8fafc', borderRadius: 8, padding: '10px 14px', marginBottom: 14 }}>
+            <div style={{ background: '#f7f8fa', border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 12, padding: '10px 14px', marginBottom: 14 }}>
               <Text strong style={{ fontSize: 15 }}>{clientsById.get(blLef.client_id)?.nom || '—'}</Text>
               <Text type="secondary" style={{ fontSize: 15 }}> · Total {totalBL(blLef).toFixed(2)} MAD HT</Text>
             </div>
@@ -716,7 +718,7 @@ export default function BonsLivraison() {
                   Le BL sera marqué livré et <b>ces produits sortiront du stock</b> :
                   <ul style={{ paddingLeft: 18, margin: '4px 0' }}>
                     {lefLignesStock.map(l => (
-                      <li key={l.key} style={{ color: l.manque ? '#dc2626' : undefined }}>
+                      <li key={l.key} style={{ color: l.manque ? TONS_STATUT.danger.couleur : undefined }}>
                         {l.nom} : {l.quantite}
                         {l.stock != null && <Text type={l.manque ? 'danger' : 'secondary'}> (en stock : {l.stock})</Text>}
                       </li>
@@ -745,17 +747,17 @@ export default function BonsLivraison() {
               <div style={{ marginBottom: 12 }}>
                 <Text strong style={{ fontSize: 15, display: 'block', marginBottom: 4 }}>Ce qui a été fait :</Text>
                 {lef.rapport.fait.map((f, i) => (
-                  <div key={i} style={{ color: '#059669', marginBottom: 2 }}>
+                  <div key={i} style={{ color: TONS_STATUT.succes.couleur, marginBottom: 2 }}>
                     <CheckCircleOutlined style={{ marginRight: 8 }} />{f}
                   </div>
                 ))}
               </div>
             )}
-            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 14px', marginBottom: 12 }}>
-              <div style={{ color: '#dc2626', fontWeight: 600 }}>
+            <div style={{ background: TONS_STATUT.danger.fond, borderRadius: 12, padding: '10px 14px', marginBottom: 12 }}>
+              <div style={{ color: TONS_STATUT.danger.couleur, fontWeight: 700 }}>
                 <CloseCircleOutlined style={{ marginRight: 8 }} />{lef.rapport.echec}
               </div>
-              <div style={{ color: '#7f1d1d', marginTop: 4 }}>Raison : {lef.rapport.raison}</div>
+              <div style={{ color: TONS_STATUT.danger.couleur, marginTop: 4 }}>Raison : {lef.rapport.raison}</div>
             </div>
             <Text strong style={{ fontSize: 15, display: 'block', marginBottom: 4 }}>Ce qu'il reste à faire :</Text>
             <Text style={{ fontSize: 15 }}>{lef.rapport.reste}</Text>
@@ -768,7 +770,7 @@ export default function BonsLivraison() {
         zIndex={1100}
         title={
           <Space>
-            <CreditCardOutlined style={{ color: '#64748b' }} />
+            <CreditCardOutlined style={{ color: COULEURS.texteSecond }} />
             Régler sans facture — BL #{encBL?.id}
           </Space>
         }
@@ -781,7 +783,7 @@ export default function BonsLivraison() {
         forceRender
         width={440}
       >
-        <div style={{ background: '#f8fafc', borderRadius: 8, padding: '8px 14px', marginBottom: 16 }}>
+        <div style={{ background: '#f7f8fa', border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 12, padding: '8px 14px', marginBottom: 16 }}>
           <Text type="secondary" style={{ fontSize: 14 }}>
             Montant total : <Text strong>{encBL ? totalBL(encBL).toFixed(2) : '—'} MAD</Text>
           </Text>
@@ -841,7 +843,7 @@ export default function BonsLivraison() {
             gridTemplateColumns: '1fr 72px 150px 105px 110px 32px',
             gap: 8,
             paddingBottom: 6,
-            borderBottom: '1px solid #e2e8f0',
+            borderBottom: `1px solid ${COULEURS.ligne}`,
             marginBottom: 8,
           }}>
             {['Produit', 'Qté', 'Prix unitaire', 'Remise', 'Sous-total', ''].map((h, i) => (
@@ -920,9 +922,9 @@ export default function BonsLivraison() {
           </Button>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14, paddingRight: 40 }}>
-            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 16px' }}>
-              <Text type="secondary" style={{ fontSize: 14, marginRight: 8 }}>Total :</Text>
-              <Text strong style={{ fontSize: 16 }}>
+            <div style={{ background: COULEURS.bleuTeinte, border: `2px solid ${COULEURS.bleuBordure}`, borderRadius: 16, padding: '10px 18px' }}>
+              <Text style={{ fontSize: 15, fontWeight: 700, marginRight: 10 }}>Total :</Text>
+              <Text style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 20, color: COULEURS.bleuActionFonce }}>
                 {lignes.reduce((s, l) => s + (l.quantite || 0) * (l.prix_unitaire || 0) * (1 - (l.remise || 0) / 100), 0).toFixed(2)} MAD
               </Text>
             </div>
@@ -934,25 +936,24 @@ export default function BonsLivraison() {
       <Drawer
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Text style={{ fontWeight: 700, fontSize: 17 }}>BL #{selected?.id}</Text>
+            <Text style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 22, color: COULEURS.graphite }}>BL #{selected?.id}</Text>
             {selected && (
-              <Tag color={statutColor[selected.statut]} style={{ margin: 0 }}>
-                {statutLabel[selected.statut]}
-              </Tag>
+              <StatutPill ton={STATUT_BL[selected.statut]?.ton}>
+                {STATUT_BL[selected.statut]?.libelle ?? selected.statut}
+              </StatutPill>
             )}
-            {selected?.statut === 'livré' && selected.facture_id && <Tag color="green" style={{ margin: 0 }}>Facturé</Tag>}
+            {selected?.statut === 'livré' && selected.facture_id && <StatutPill ton="succes">Facturé</StatutPill>}
           </div>
         }
         open={drawer}
         onClose={() => setDrawer(false)}
         size={720}
-        styles={{ body: { padding: 0, background: '#f8fafc' } }}
+        styles={{ body: { padding: 0, background: '#f7f8fa' } }}
         extra={
           selected && (
             <Space wrap>
               <Button icon={<FilePdfOutlined />} loading={pdfLoadingId === selected.id}
-                onClick={() => telechargerPDF(selected)}
-                style={{ color: '#0ea5e9', borderColor: '#0ea5e9' }}>
+                onClick={() => telechargerPDF(selected)}>
                 PDF
               </Button>
               {selected.statut !== 'livré' && (
@@ -977,7 +978,7 @@ export default function BonsLivraison() {
           return (
             <>
               {/* ── Barre d'actions : l'action suivante logique est mise en avant ── */}
-              <div style={{ background: '#fff', borderBottom: '1px solid #e2e8f0', padding: '14px 20px', display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+              <div style={{ background: COULEURS.blanc, borderBottom: `1px solid ${COULEURS.ligne}`, padding: '14px 20px', display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
                 <Text type="secondary" style={{ fontSize: 14, marginRight: 4 }}>Étape suivante :</Text>
                 {/* RowActions : boutons libellés, confirmation intégrée et bouton grisé pendant
                     l'envoi (évite un double clic qui enverrait deux fois la même étape) */}
@@ -989,29 +990,29 @@ export default function BonsLivraison() {
                 )}
               </div>
 
-              {/* ── Header gradient ── */}
-              <div style={{ background: 'linear-gradient(135deg, #1e293b 0%, #334155 100%)', padding: '22px 24px 26px' }}>
+              {/* ── En-tête client ── */}
+              <div style={{ background: COULEURS.blanc, borderBottom: `1px solid ${COULEURS.ligneDouce}`, padding: '20px 24px 22px' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px 24px' }}>
                   <div>
-                    <div style={{ color: '#94a3b8', fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4 }}>Client</div>
-                    <div style={{ color: '#fff', fontWeight: 700, fontSize: 17, lineHeight: 1.2 }}>{client?.nom || '—'}</div>
+                    <div style={{ color: COULEURS.texteSecond, fontSize: 15, marginBottom: 4 }}>Client</div>
+                    <div style={{ color: COULEURS.graphite, fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 20, lineHeight: 1.2 }}>{client?.nom || '—'}</div>
                   </div>
                   <div>
-                    <div style={{ color: '#94a3b8', fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4 }}>Date</div>
-                    <div style={{ color: '#fff', fontWeight: 600, fontSize: 15 }}>
+                    <div style={{ color: COULEURS.texteSecond, fontSize: 15, marginBottom: 4 }}>Date</div>
+                    <div style={{ color: COULEURS.texte, fontWeight: 700, fontSize: 17 }}>
                       {new Date(selected.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
                     </div>
                   </div>
                   {client?.adresse && (
                     <div>
-                      <div style={{ color: '#94a3b8', fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4 }}>Adresse</div>
-                      <div style={{ color: '#cbd5e1', fontSize: 14 }}>{client.adresse}</div>
+                      <div style={{ color: COULEURS.texteSecond, fontSize: 15, marginBottom: 4 }}>Adresse</div>
+                      <div style={{ color: COULEURS.texte, fontSize: 16 }}>{client.adresse}</div>
                     </div>
                   )}
                   {client?.telephone && (
                     <div>
-                      <div style={{ color: '#94a3b8', fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4 }}>Téléphone</div>
-                      <div style={{ color: '#cbd5e1', fontSize: 14 }}>{client.telephone}</div>
+                      <div style={{ color: COULEURS.texteSecond, fontSize: 15, marginBottom: 4 }}>Téléphone</div>
+                      <div style={{ color: COULEURS.texte, fontSize: 16 }}>{client.telephone}</div>
                     </div>
                   )}
                 </div>
@@ -1019,36 +1020,36 @@ export default function BonsLivraison() {
 
               {/* ── KPI cards ── */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, padding: '16px 20px 4px' }}>
-                <Card size="small" style={{ borderRadius: 10, borderTop: '3px solid #10b981', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-                  <div style={{ fontSize: 13, color: '#64748b', marginBottom: 4 }}>Total HT</div>
-                  <div style={{ fontWeight: 700, fontSize: 20, color: '#10b981', lineHeight: 1.1 }}>{total.toFixed(2)}</div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>MAD</div>
+                <Card size="small" style={{ borderRadius: 16, border: `1px solid ${COULEURS.ligneDouce}` }}>
+                  <div style={{ fontSize: 15, color: COULEURS.texteSecond, marginBottom: 4 }}>Total HT</div>
+                  <div style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 22, color: COULEURS.graphite, lineHeight: 1.1 }}>{total.toFixed(2)}</div>
+                  <div style={{ fontSize: 14, color: COULEURS.texteSecond, marginTop: 2 }}>MAD</div>
                 </Card>
-                <Card size="small" style={{ borderRadius: 10, borderTop: '3px solid #3b82f6', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-                  <div style={{ fontSize: 13, color: '#64748b', marginBottom: 4 }}>Articles</div>
-                  <div style={{ fontWeight: 700, fontSize: 20, color: '#3b82f6', lineHeight: 1.1 }}>{selected.lignes.length}</div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>ligne{selected.lignes.length !== 1 ? 's' : ''}</div>
+                <Card size="small" style={{ borderRadius: 16, border: `1px solid ${COULEURS.ligneDouce}` }}>
+                  <div style={{ fontSize: 15, color: COULEURS.texteSecond, marginBottom: 4 }}>Articles</div>
+                  <div style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 22, color: COULEURS.graphite, lineHeight: 1.1 }}>{selected.lignes.length}</div>
+                  <div style={{ fontSize: 14, color: COULEURS.texteSecond, marginTop: 2 }}>ligne{selected.lignes.length !== 1 ? 's' : ''}</div>
                 </Card>
-                <Card size="small" style={{ borderRadius: 10, borderTop: '3px solid #8b5cf6', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-                  <div style={{ fontSize: 13, color: '#64748b', marginBottom: 4 }}>Qté totale</div>
-                  <div style={{ fontWeight: 700, fontSize: 20, color: '#8b5cf6', lineHeight: 1.1 }}>{qtyTotale}</div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>unités</div>
+                <Card size="small" style={{ borderRadius: 16, border: `1px solid ${COULEURS.ligneDouce}` }}>
+                  <div style={{ fontSize: 15, color: COULEURS.texteSecond, marginBottom: 4 }}>Qté totale</div>
+                  <div style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 22, color: COULEURS.graphite, lineHeight: 1.1 }}>{qtyTotale}</div>
+                  <div style={{ fontSize: 14, color: COULEURS.texteSecond, marginTop: 2 }}>unités</div>
                 </Card>
               </div>
 
               {/* ── Notes ── */}
               {selected.notes && (
-                <div style={{ margin: '10px 20px 0', padding: '10px 14px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8 }}>
-                  <div style={{ fontSize: 13, color: '#92400e', fontWeight: 600, marginBottom: 3 }}>Note</div>
-                  <Text style={{ color: '#78350f', fontSize: 14 }}>{selected.notes}</Text>
+                <div style={{ margin: '10px 20px 0', padding: '12px 16px', background: TONS_STATUT.alerte.fond, borderRadius: 12 }}>
+                  <div style={{ fontSize: 15, color: TONS_STATUT.alerte.couleur, fontWeight: 700, marginBottom: 3 }}>Note</div>
+                  <Text style={{ color: COULEURS.texte, fontSize: 16 }}>{selected.notes}</Text>
                 </div>
               )}
 
               {/* ── Règlement direct (sans facture) ── */}
               {selected.statut === 'livré' && !selected.facture_id && selected.encaisse && (
                 <div style={{ margin: '12px 20px 0' }}>
-                  <div style={{ background: '#ecfdf5', border: '1px solid #6ee7b7', borderRadius: 8, padding: '12px 16px' }}>
-                    <Text style={{ color: '#059669', fontWeight: 600, fontSize: 14 }}>
+                  <div style={{ background: TONS_STATUT.succes.fond, borderRadius: 12, padding: '12px 16px' }}>
+                    <Text style={{ color: TONS_STATUT.succes.couleur, fontWeight: 700, fontSize: 16 }}>
                       <CheckCircleOutlined style={{ marginRight: 6 }} />
                       Réglé directement — {total.toFixed(2)} MAD
                     </Text>
@@ -1074,22 +1075,22 @@ export default function BonsLivraison() {
 
               {/* ── Articles ── */}
               <div style={{ padding: '16px 20px 0' }}>
-                <Text strong style={{ fontSize: 15, color: '#1e293b', display: 'block', marginBottom: 10 }}>
+                <Text style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 19, color: COULEURS.graphite, display: 'block', marginBottom: 10 }}>
                   Détail des articles
                 </Text>
 
                 {selected.lignes.length === 0 ? (
                   <Empty description="Aucune ligne" />
                 ) : (
-                  <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
+                  <div style={{ border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 12, overflow: 'hidden', background: COULEURS.blanc }}>
                     {/* Colonnes header */}
                     <div style={{
                       display: 'grid',
                       gridTemplateColumns: '1fr 56px 120px 72px 110px',
                       gap: 8,
                       padding: '8px 14px',
-                      background: '#f1f5f9',
-                      borderBottom: '1px solid #e2e8f0',
+                      background: '#f7f8fa',
+                      borderBottom: `1px solid ${COULEURS.ligneDouce}`,
                     }}>
                       {['Produit', 'Qté', 'Prix unit.', 'Remise', 'Sous-total'].map((h, i) => (
                         <Text key={i} type="secondary" style={{ fontSize: 13, textAlign: i >= 1 ? 'right' : 'left' }}>{h}</Text>
@@ -1106,22 +1107,22 @@ export default function BonsLivraison() {
                           gridTemplateColumns: '1fr 56px 120px 72px 110px',
                           gap: 8,
                           padding: '11px 14px',
-                          background: i % 2 === 0 ? '#fff' : '#f8fafc',
-                          borderBottom: i < selected.lignes.length - 1 ? '1px solid #f0f0f0' : 'none',
+                          background: COULEURS.blanc,
+                          borderBottom: i < selected.lignes.length - 1 ? `1px solid ${COULEURS.ligneDouce}` : 'none',
                           alignItems: 'center',
                         }}>
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ fontWeight: 600, fontSize: 14, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <div style={{ fontWeight: 700, fontSize: 15, color: COULEURS.texte, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {p?.nom || '—'}
                             </div>
                             {p?.reference && (
-                              <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 1 }}>{p.reference}</div>
+                              <div style={{ fontSize: 13, color: COULEURS.texteSecond, marginTop: 1 }}>{p.reference}</div>
                             )}
                           </div>
                           <div style={{ textAlign: 'right' }}>
                             <Tag color="blue" style={{ margin: 0, fontWeight: 700, fontSize: 13 }}>{l.quantite}</Tag>
                           </div>
-                          <Text style={{ fontSize: 14, textAlign: 'right', display: 'block', color: '#475569' }}>
+                          <Text style={{ fontSize: 14, textAlign: 'right', display: 'block', color: COULEURS.texteSecond }}>
                             {Number(l.prix_unitaire).toFixed(2)} MAD
                           </Text>
                           <div style={{ textAlign: 'right' }}>
@@ -1132,7 +1133,7 @@ export default function BonsLivraison() {
                               : <Text type="secondary" style={{ fontSize: 14 }}>—</Text>
                             }
                           </div>
-                          <Text strong style={{ fontSize: 14, textAlign: 'right', display: 'block', color: '#1e293b' }}>
+                          <Text strong style={{ fontSize: 14, textAlign: 'right', display: 'block', color: COULEURS.texte }}>
                             {sousTotal.toFixed(2)} MAD
                           </Text>
                         </div>
@@ -1142,15 +1143,14 @@ export default function BonsLivraison() {
                 )}
               </div>
 
-              {/* ── Total footer ── */}
-              <div style={{ margin: '16px 20px 24px', background: '#1e293b', borderRadius: 10, padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              {/* ── Total : encart bleu (style « Reste à payer ») ── */}
+              <div style={{ margin: '16px 20px 24px', background: COULEURS.bleuTeinte, border: `2px solid ${COULEURS.bleuBordure}`, borderRadius: 16, padding: '18px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                 <div>
-                  <div style={{ color: '#94a3b8', fontSize: 13, marginBottom: 2 }}>{qtyTotale} unité{qtyTotale !== 1 ? 's' : ''} · {selected.lignes.length} ligne{selected.lignes.length !== 1 ? 's' : ''}{hasRemise ? ' · avec remises' : ''}</div>
-                  <div style={{ color: '#cbd5e1', fontSize: 14 }}>Total hors taxes</div>
+                  <div style={{ fontWeight: 700, fontSize: 17, color: COULEURS.texte }}>Total hors taxes</div>
+                  <div style={{ color: COULEURS.texteSecond, fontSize: 15, marginTop: 2 }}>{qtyTotale} unité{qtyTotale !== 1 ? 's' : ''} · {selected.lignes.length} ligne{selected.lignes.length !== 1 ? 's' : ''}{hasRemise ? ' · avec remises' : ''}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ color: '#fff', fontWeight: 800, fontSize: 22, lineHeight: 1 }}>{total.toFixed(2)}</div>
-                  <div style={{ color: '#94a3b8', fontSize: 13, marginTop: 2 }}>MAD</div>
+                  <div style={{ fontFamily: POLICE_TITRE, color: COULEURS.bleuActionFonce, fontWeight: 600, fontSize: 30, lineHeight: 1.1, whiteSpace: 'nowrap' }}>{total.toFixed(2)} MAD</div>
                 </div>
               </div>
             </>

@@ -74,7 +74,7 @@ export default function LivraisonModal({ cible, onClose, onSaved }) {
       onOk={() => form.submit()}
       okText={mode === 'livrer' ? 'Confirmer la livraison' : 'Enregistrer'}
       cancelText="Annuler"
-      okButtonProps={{ size: 'large', style: mode === 'livrer' ? { background: '#16a34a', borderColor: '#16a34a' } : undefined }}
+      okButtonProps={{ size: 'large' }}
       cancelButtonProps={{ size: 'large' }}
       confirmLoading={saving}
       width={440}

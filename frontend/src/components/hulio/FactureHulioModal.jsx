@@ -7,6 +7,7 @@ import dayjs from 'dayjs'
 import api from '../../api/axios'
 import { calculHulio } from '../../utils/hulio'
 import { iso, toOptions } from './hulioUtils'
+import { COULEURS } from '../../theme'
 
 const { Text } = Typography
 
@@ -20,7 +21,7 @@ function ApercuMontants({ form }) {
   }
   const { total, og, reste } = calculHulio(h)
   return (
-    <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', background: '#f8fafc', borderRadius: 8, padding: '8px 12px' }}>
+    <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', background: COULEURS.bleuTeinte, border: `1px solid ${COULEURS.bleuBordure}`, borderRadius: 16, padding: '12px 16px', fontSize: 16 }}>
       <span><Text type="secondary">Total : </Text><Text strong>{total.toFixed(2)} DH</Text></span>
       <span><Text type="secondary">Organisme : </Text><Text strong>{og === null ? '—' : `${og.toFixed(2)} DH`}</Text></span>
       <span><Text type="secondary">Assuré : </Text><Text strong>{reste === null ? '—' : `${reste.toFixed(2)} DH`}</Text></span>

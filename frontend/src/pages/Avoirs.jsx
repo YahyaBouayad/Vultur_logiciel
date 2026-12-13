@@ -14,8 +14,16 @@ import PageEnTete from '../components/PageEnTete'
 import RowActions from '../components/RowActions'
 import useActionUrl, { versEntier } from '../hooks/useActionUrl'
 import usePersistentState from '../hooks/usePersistentState'
+import NomCellule from '../components/NomCellule'
+import { COULEURS, POLICE_TITRE } from '../theme'
 
 const { Text } = Typography
+
+// Indicateurs : carte blanche, libellé en texte secondaire, valeur en Lexend graphite
+const STYLE_KPI = {
+  title:   { fontSize: 16, color: COULEURS.texteSecond },
+  content: { fontFamily: POLICE_TITRE, fontWeight: 600, color: COULEURS.graphite },
+}
 
 const MOTIF_LABEL = {
   annulation: 'Annulation',
@@ -142,7 +150,7 @@ export default function Avoirs() {
         <Button
           type="link"
           icon={<FileTextOutlined />}
-          style={{ padding: 0, color: '#3b82f6' }}
+          style={{ padding: 0, color: COULEURS.bleuAction }}
           onClick={(e) => { e.stopPropagation(); ouvrirFacture(r) }}
         >
           {v}
@@ -152,7 +160,8 @@ export default function Avoirs() {
     {
       title: 'Client',
       dataIndex: 'client_id',
-      render: id => <Text strong>{nomClient(id)}</Text>,
+      width: 180,
+      render: id => <NomCellule nom={nomClient(id)} />,
     },
     {
       title: 'Date',
@@ -180,19 +189,14 @@ export default function Avoirs() {
       align: 'right',
       render: (v, r) => (
         <Tooltip title={`TVA ${r.taux_tva}% : ${Number(r.montant_tva || 0).toFixed(2)} MAD${r.saisie_ttc ? ' — saisi en TTC' : ' — saisi en HT'}`}>
-          <Text strong style={{ color: '#059669' }}>{Number(v || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD</Text>
+          <Text strong style={{ color: COULEURS.graphite }}>{Number(v || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD</Text>
         </Tooltip>
       ),
     },
     {
-      title: 'Note',
-      dataIndex: 'notes',
-      render: v => v ? <Text type="secondary" style={{ fontSize: 14 }}>{v}</Text> : <Text type="secondary">—</Text>,
-    },
-    {
       title: 'Actions',
       key: 'actions',
-      width: 230,
+      width: 260,
       render: (_, record) => {
         const enCours = pdfLoadingIds.has(record.id)
         return (
@@ -205,13 +209,19 @@ export default function Avoirs() {
         )
       },
     },
+    {
+      title: 'Note',
+      dataIndex: 'notes',
+      width: 200,
+      render: v => v ? <Text type="secondary" style={{ fontSize: 14 }}>{v}</Text> : <Text type="secondary">—</Text>,
+    },
   ]
 
   return (
     <div>
       <PageEnTete
         titre="Avoirs / Notes de crédit"
-        icone={<FileProtectOutlined style={{ color: '#059669' }} />}
+        icone={<FileProtectOutlined style={{ color: COULEURS.bleu }} />}
         sousTitre="Remboursements ou réductions accordés sur une facture. Cliquez sur une ligne pour ouvrir la facture concernée."
         actions={
           <Button type="primary" size="large" icon={<PlusOutlined />}
@@ -224,33 +234,33 @@ export default function Avoirs() {
       {/* KPIs */}
       <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
         <Col xs={24} sm={8}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #059669' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="Avoirs émis"
               value={filtered.length}
-              valueStyle={{ color: '#059669', fontWeight: 700 }}
-              prefix={<FileProtectOutlined />}
+              styles={STYLE_KPI}
+              prefix={<FileProtectOutlined style={{ color: COULEURS.bleu }} />}
             />
           </Card>
         </Col>
         <Col xs={24} sm={8}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #3b82f6' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="Montant total TTC"
               value={totalMontantTTC.toFixed(2)}
               suffix="MAD"
-              valueStyle={{ color: '#3b82f6', fontWeight: 700 }}
-              prefix={<EuroOutlined />}
+              styles={STYLE_KPI}
+              prefix={<EuroOutlined style={{ color: COULEURS.bleu }} />}
             />
-            <Text type="secondary" style={{ fontSize: 14 }}>HT : {totalMontant.toFixed(2)} MAD</Text>
+            <Text type="secondary" style={{ fontSize: 15 }}>HT : {totalMontant.toFixed(2)} MAD</Text>
           </Card>
         </Col>
         <Col xs={24} sm={8}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #f59e0b' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="Retours marchandise"
               value={filtered.filter(a => a.motif === 'retour').length}
-              valueStyle={{ color: '#f59e0b', fontWeight: 700 }}
+              styles={STYLE_KPI}
             />
           </Card>
         </Col>
@@ -258,11 +268,11 @@ export default function Avoirs() {
 
       <style>{`
         .ligne-cliquable { cursor: pointer; }
-        .ligne-en-avant td { background: #ecfdf5 !important; }
+        .ligne-en-avant td { background: ${COULEURS.bleuTeinte} !important; }
       `}</style>
 
       {/* Filtres + Tableau */}
-      <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
         <Space style={{ marginBottom: 16 }} wrap>
           <Input
             prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
@@ -306,7 +316,7 @@ export default function Avoirs() {
           loading={loading}
           rowClassName={(r) => `ligne-cliquable${r.id === enAvant ? ' ligne-en-avant' : ''}`}
           onRow={(record) => ({ onClick: () => ouvrirFacture(record) })}
-          scroll={{ x: 1100 }}
+          scroll={{ x: 'max-content' }}
           pagination={{ pageSize: 20, showTotal: t => `${t} avoir(s)` }}
           locale={{ emptyText: filtresActifs ? 'Aucun avoir ne correspond aux filtres' : 'Aucun avoir enregistré' }}
           summary={() => filtered.length > 0 && (
@@ -320,7 +330,7 @@ export default function Avoirs() {
                 </Text>
               </Table.Summary.Cell>
               <Table.Summary.Cell align="right">
-                <Text strong style={{ color: '#059669' }}>
+                <Text strong style={{ color: COULEURS.graphite }}>
                   {totalMontantTTC.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD
                 </Text>
               </Table.Summary.Cell>

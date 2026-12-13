@@ -7,6 +7,7 @@ import { SettingsProvider } from './context/SettingsContext'
 import { lazy } from 'react'
 import AppLayout from './components/Layout'
 import Login from './pages/Login'
+import { THEME_ANTD } from './theme'
 
 // Pages chargées à la demande : chaque page (et ses librairies lourdes : PDF, graphiques, ZIP)
 // n'est téléchargée qu'à sa première ouverture
@@ -64,10 +65,8 @@ export default function App() {
   return (
     <ConfigProvider
       locale={frFR}
-      theme={{
-        // Thème plus lisible pour tous : police 15, contrôles de 38 px
-        token: { colorPrimary: '#1e293b', fontSize: 15, controlHeight: 38 },
-      }}
+      // Charte graphite et bleu électrique : polices lisibles, zones cliquables ≥ 44 px
+      theme={THEME_ANTD}
     >
       <AuthProvider>
         <SettingsProvider>

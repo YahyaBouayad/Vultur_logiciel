@@ -11,10 +11,13 @@ import { useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
 import api from '../../api/axios'
 import RowActions from '../RowActions'
+import StatutPill from '../StatutPill'
+import { statutFacture } from '../../utils/statuts'
+import { COULEURS, POLICE_TITRE, TONS_STATUT } from '../../theme'
 import PatientHulioChamps from '../PatientHulioChamps'
 import { calculHulio, champsManquantsHulio } from '../../utils/hulio'
 import {
-  STATUT_TRAITEMENT, STATUT_FACTURE, MODES_PAIEMENT, fmt, dh, etatLivraison, livraisonsRestantes,
+  STATUT_TRAITEMENT, STATUT_FACTURE, MODES_PAIEMENT, fmt, dh, etatLivraison, livraisonsRestantes, tonStatut,
 } from './hulioUtils'
 
 const { Text, Title } = Typography
@@ -141,7 +144,7 @@ export default function FichePatient({
         const e = etatLivraison(l)
         return (
           <div>
-            <Tag color={e.color} style={{ fontSize: 14 }}>{e.label}</Tag>
+            <StatutPill ton={tonStatut(e.color)} taille="petit">{e.label}</StatutPill>
             {l.notes && <div><Text type="secondary">{l.notes}</Text></div>}
           </div>
         )
@@ -230,8 +233,8 @@ export default function FichePatient({
             ))}
             {s.total_avoirs_ttc > 0.01 && <div><Text type="secondary">Avoirs : − {dh(s.total_avoirs_ttc)}</Text></div>}
             {s.solde > 0.01
-              ? <Text strong style={{ color: '#dc2626' }}>Reste à payer : {dh(s.solde)}</Text>
-              : <Text strong style={{ color: '#16a34a' }}>Réglée</Text>}
+              ? <Text strong style={{ color: TONS_STATUT.danger.couleur }}>Reste à payer : {dh(s.solde)}</Text>
+              : <Text strong style={{ color: TONS_STATUT.succes.couleur }}>Réglée</Text>}
           </div>
         )
       },
@@ -243,7 +246,7 @@ export default function FichePatient({
         const st = STATUT_FACTURE[f.statut] || { label: f.statut }
         return (
           <Space orientation="vertical" size={2}>
-            <Tag color={st.color} style={{ fontSize: 14 }}>{st.label}</Tag>
+            <StatutPill ton={statutFacture(f.statut).ton} symbole={statutFacture(f.statut).symbole} taille="petit">{st.label}</StatutPill>
             {manquants.length > 0 && f.statut !== 'annulée' && (
               <Text type="warning">À compléter : {manquants.join(', ')}</Text>
             )}
@@ -307,7 +310,7 @@ export default function FichePatient({
       title={patient && (
         <Space wrap>
           <UserOutlined />
-          <span style={{ fontSize: 18 }}>{patient.nom}</span>
+          <span style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 22, color: COULEURS.graphite }}>{patient.nom}</span>
           {patient.telephone && (
             <a href={`tel:${patient.telephone}`} style={{ fontWeight: 400 }}><PhoneOutlined /> {patient.telephone}</a>
           )}
@@ -332,13 +335,12 @@ export default function FichePatient({
                   title={
                     <span style={{ fontSize: 16 }}>
                       Prochaine livraison : <b>{fmt(prochaine.date_prevue)}</b> · {prochaine.nombre_boites} boîte(s) de {prochaine.traitement.produit_nom}
-                      {' '}<Tag color={eProchaine.color} style={{ fontSize: 14, marginLeft: 6 }}>{eProchaine.label}</Tag>
+                      {' '}<StatutPill ton={tonStatut(eProchaine.color)} taille="petit" style={{ marginLeft: 6 }}>{eProchaine.label}</StatutPill>
                     </span>
                   }
                   action={
                     <Space wrap>
                       <Button size="large" type="primary" icon={<CheckOutlined />}
-                        style={{ background: '#16a34a', borderColor: '#16a34a' }}
                         onClick={() => ouvrirLivraison({ mode: 'livrer', livraison: prochaine })}>
                         Marquer livrée
                       </Button>
@@ -378,7 +380,7 @@ export default function FichePatient({
           {/* Patient et assurance */}
           <Card
             size="small"
-            style={{ borderRadius: 10, marginBottom: 16 }}
+            style={{ borderRadius: 20, marginBottom: 16 }}
             title="Patient et assurance"
             extra={!edition && !client?.partiel && <Button icon={<EditOutlined />} onClick={commencerEdition}>Modifier</Button>}
           >
@@ -421,11 +423,11 @@ export default function FichePatient({
             return (
               <Card
                 key={t.id}
-                style={{ borderRadius: 10, marginBottom: 16, borderColor: t.statut === 'en_cours' ? '#bfdbfe' : undefined }}
+                style={{ borderRadius: 20, marginBottom: 16, borderColor: t.statut === 'en_cours' ? COULEURS.bleuBordure : undefined }}
                 title={
                   <Space wrap>
-                    <Title level={5} style={{ margin: 0 }}>Traitement {t.produit_nom}</Title>
-                    <Tag color={st?.color} style={{ fontSize: 14 }}>{st?.label || t.statut}</Tag>
+                    <Title level={5} style={{ margin: 0, fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 20, color: COULEURS.graphite }}>Traitement {t.produit_nom}</Title>
+                    <StatutPill ton={tonStatut(st?.color)}>{st?.label || t.statut}</StatutPill>
                   </Space>
                 }
                 extra={
@@ -467,7 +469,7 @@ export default function FichePatient({
                   {t.notes && <Col span={24}><Text type="secondary">Notes</Text><div style={{ fontSize: 15 }}>{t.notes}</div></Col>}
                 </Row>
 
-                <div style={{ background: '#f8fafc', borderRadius: 8, padding: '10px 14px', marginBottom: 12 }}>
+                <div style={{ background: '#f7f8fa', borderRadius: 16, padding: '12px 16px', marginBottom: 12 }}>
                   <Progress percent={Math.round((t.boites_livrees / t.nombre_boites) * 100)}
                     format={() => `${t.boites_livrees}/${t.nombre_boites}`} />
                   <Text type="secondary">
@@ -500,7 +502,7 @@ export default function FichePatient({
                   size="small"
                   pagination={false}
                   scroll={{ x: 'max-content' }}
-                  onRow={l => ({ style: l.statut === 'prévue' && dayjs(l.date_prevue).isBefore(dayjs(), 'day') ? { background: '#fef2f2' } : {} })}
+                  onRow={l => ({ style: l.statut === 'prévue' && dayjs(l.date_prevue).isBefore(dayjs(), 'day') ? { background: TONS_STATUT.danger.fond } : {} })}
                   locale={{ emptyText: 'Aucune livraison planifiée' }}
                 />
 

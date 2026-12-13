@@ -1,0 +1,87 @@
+/* Charte Vultur : complète THEME_ANTD (src/theme.js) là où Ant Design n'offre pas de jeton. */
+
+body {
+  margin: 0;
+  background: #f3f4f6;
+  color: #1a1f27;
+  font-family: 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Titres en Lexend (pages, blocs, fenêtres, tiroirs, cartes) */
+h1, h2, h3, h4, h5,
+.ant-typography h1, .ant-typography h2, .ant-typography h3, .ant-typography h4, .ant-typography h5,
+h1.ant-typography, h2.ant-typography, h3.ant-typography, h4.ant-typography, h5.ant-typography,
+.ant-modal-title, .ant-drawer-title, .ant-card-head-title, .ant-statistic-title + .ant-statistic-content {
+  font-family: Lexend, 'Atkinson Hyperlegible', system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+/* Contour de focus clavier bien visible partout */
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, [role="button"]:focus-visible, [role="tab"]:focus-visible,
+.ant-btn:focus-visible {
+  outline: 3px solid #3b82f6 !important;
+  outline-offset: 2px;
+}
+
+/* Cartes blanches sans ombre, coins 20 px */
+.ant-card { border-color: #e3e8f2; }
+
+/* Étiquettes en forme de pastille, mot en gras */
+body .ant-tag {
+  border-radius: 999px;
+  border-color: transparent;
+  padding-inline: 12px;
+  font-weight: 700;
+  line-height: 26px;
+  background: #eef0f5;
+  color: #3b4566;
+}
+body .ant-tag.ant-tag-success:not(.ant-tag-disabled), body .ant-tag.ant-tag-green:not(.ant-tag-disabled) { background: #e3f4ea !important; color: #1f7a4d !important; border-color: transparent !important; }
+body .ant-tag.ant-tag-processing:not(.ant-tag-disabled), body .ant-tag.ant-tag-blue:not(.ant-tag-disabled), body .ant-tag.ant-tag-geekblue:not(.ant-tag-disabled) { background: #e6edfd !important; color: #1d4ed8 !important; border-color: transparent !important; }
+body .ant-tag.ant-tag-error:not(.ant-tag-disabled), body .ant-tag.ant-tag-red:not(.ant-tag-disabled), body .ant-tag.ant-tag-volcano:not(.ant-tag-disabled) { background: #fde8e6 !important; color: #b42318 !important; border-color: transparent !important; }
+body .ant-tag.ant-tag-warning:not(.ant-tag-disabled), body .ant-tag.ant-tag-gold:not(.ant-tag-disabled), body .ant-tag.ant-tag-orange:not(.ant-tag-disabled) { background: #fff4d6 !important; color: #8a5a00 !important; border-color: transparent !important; }
+
+/* Tableaux : références et montants sur une seule ligne (police plus grande qu'avant) */
+.ant-table-tbody code,
+.ant-table-tbody .ant-typography code,
+.ant-table-tbody td[style*="text-align: right"],
+.ant-table-thead th[style*="text-align: right"],
+.ant-table-summary td[style*="text-align: right"] { white-space: nowrap; }
+.ant-table-wrapper .ant-table-thead > tr > th { font-weight: 700; }
+
+/* Boutons secondaires : bordure franche */
+.ant-btn-default:not(.ant-btn-dangerous):not(:disabled) { border-width: 2px; }
+.ant-btn-lg { min-height: 52px; }
+
+/* Menu latéral (Layout.jsx) */
+.vultur-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #dde2e9;
+  font: inherit;
+  font-size: 17px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.vultur-menu-item:hover { background: #222a36; color: #ffffff; }
+.vultur-menu-item[aria-current="page"] { background: #2c3644; color: #ffffff; font-weight: 700; }
+.vultur-menu-scroll { scrollbar-width: thin; scrollbar-color: #343f4f transparent; }
+
+/* Tuiles de tâches du tableau de bord */
+.vultur-tuile { transition: border-color 0.15s, box-shadow 0.15s; }
+.vultur-tuile:hover { border-color: #3b82f6 !important; box-shadow: 0 6px 18px rgba(20, 26, 34, 0.10); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

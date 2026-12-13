@@ -23,6 +23,13 @@ export const STATUT_FACTURE = {
   annulée: { label: 'Annulée',     color: 'error' },
 }
 
+// Affichage seul : couleur Ant Design d'un statut → ton de la pastille StatutPill
+const TON_PAR_COULEUR = {
+  processing: 'info', blue: 'info', success: 'succes', default: 'neutre',
+  error: 'danger', warning: 'alerte', gold: 'alerte',
+}
+export const tonStatut = (color) => TON_PAR_COULEUR[color] || 'neutre'
+
 export const MODES_PAIEMENT = {
   virement: 'Virement', chèque: 'Chèque', espèces: 'Espèces', carte: 'Carte',
 }

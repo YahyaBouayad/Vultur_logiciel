@@ -12,11 +12,11 @@ import ClientImpayes from '../components/tiers/ClientImpayes'
 import PatientHulioChamps from '../components/PatientHulioChamps'
 import PaiementModal from '../components/PaiementModal'
 import { totalLignes, formatMontant, formatDate } from '../components/tiers/tiersUtils'
+import StatutPill from '../components/StatutPill'
+import { STATUT_BL } from '../utils/statuts'
+import { COULEURS, TONS_STATUT } from '../theme'
 
 const { Text } = Typography
-
-const statutColor = { brouillon: 'default', validé: 'processing', livré: 'success' }
-const statutLabel = { brouillon: 'Brouillon', validé: 'Validé', livré: 'Livré' }
 
 const TYPE_CLIENT = {
   pharmacie:      { label: 'Pharmacie',       color: 'green',    icon: <MedicineBoxOutlined /> },
@@ -153,7 +153,7 @@ export default function Clients() {
         align: 'right',
         render: (_, c) => {
           const reste = resteDe(c.id)
-          return reste > 0.01 ? <Text strong style={{ color: '#dc2626' }}>{formatMontant(reste)}</Text> : vide
+          return reste > 0.01 ? <Text strong style={{ color: TONS_STATUT.danger.couleur }}>{formatMontant(reste)}</Text> : vide
         },
       },
     ],
@@ -211,10 +211,10 @@ export default function Clients() {
               texteEnAttente={(m) => `${m.toFixed(2)} MAD en attente de livraison`}
               vide="Aucun bon de livraison pour ce client"
               kpis={(s) => [
-                { titre: 'Total BL', valeur: s.total, couleur: '#3b82f6', icone: <FileTextOutlined /> },
-                { titre: 'Livrés', valeur: s.finis, couleur: '#10b981', icone: <CheckCircleOutlined /> },
-                { titre: 'En cours', valeur: s.enCours, couleur: '#f59e0b', icone: <ClockCircleOutlined /> },
-                { titre: 'CA réalisé (HT)', valeur: s.montantFini.toFixed(0), suffix: 'MAD', couleur: '#8b5cf6', icone: <RiseOutlined /> },
+                { titre: 'Total BL', valeur: s.total, couleur: COULEURS.bleu, icone: <FileTextOutlined /> },
+                { titre: 'Livrés', valeur: s.finis, couleur: TONS_STATUT.succes.couleur, icone: <CheckCircleOutlined /> },
+                { titre: 'En cours', valeur: s.enCours, couleur: TONS_STATUT.alerte.couleur, icone: <ClockCircleOutlined /> },
+                { titre: 'CA réalisé (HT)', valeur: s.montantFini.toFixed(0), suffix: 'MAD', couleur: COULEURS.bleu, icone: <RiseOutlined /> },
               ]}
               colonnes={[
                 { title: 'N°', dataIndex: 'id', width: 70, render: v => <Text code>#{v}</Text> },
@@ -224,7 +224,7 @@ export default function Clients() {
                   title: 'Total HT', key: 'total', width: 130,
                   render: (_, r) => <Text strong>{totalLignes(r).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD</Text>,
                 },
-                { title: 'Statut', dataIndex: 'statut', width: 105, render: v => <Tag color={statutColor[v]}>{statutLabel[v] || v}</Tag> },
+                { title: 'Statut', dataIndex: 'statut', width: 105, render: v => <StatutPill ton={STATUT_BL[v]?.ton || 'neutre'} taille="petit">{STATUT_BL[v]?.libelle || v}</StatutPill> },
                 {
                   title: '', key: 'actions', align: 'right',
                   render: (_, bl) => (

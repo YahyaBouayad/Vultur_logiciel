@@ -9,6 +9,7 @@ import { champsManquantsHulio } from '../utils/hulio'
 import useActionUrl, { versEntier } from '../hooks/useActionUrl'
 import usePersistentState from '../hooks/usePersistentState'
 import PageEnTete from '../components/PageEnTete'
+import { COULEURS, POLICE_TITRE, TONS_STATUT } from '../theme'
 import PaiementModal from '../components/PaiementModal'
 import ListePatients from '../components/hulio/ListePatients'
 import FichePatient from '../components/hulio/FichePatient'
@@ -146,8 +147,17 @@ export default function SuiviHulio() {
 
   const kpiCard = (title, value, icon, color, onClick) => (
     <Col flex="1 1 180px">
-      <Card size="small" hoverable={!!onClick} onClick={onClick} style={{ borderRadius: 10, cursor: onClick ? 'pointer' : undefined }}>
-        <Statistic title={<span style={{ fontSize: 15 }}>{title}</span>} value={value} prefix={icon} styles={{ content: { color, fontSize: 26 } }} />
+      <Card size="small" hoverable={!!onClick} onClick={onClick} className={onClick ? 'vultur-tuile' : undefined}
+        style={{ borderRadius: 20, height: '100%', cursor: onClick ? 'pointer' : undefined }} styles={{ body: { padding: '14px 16px' } }}>
+        <Statistic
+          title={title}
+          value={value}
+          prefix={<span style={{ color, marginRight: 4 }}>{icon}</span>}
+          styles={{
+            title:   { fontSize: 16, color: COULEURS.texteSecond },
+            content: { fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 28, color: COULEURS.graphite },
+          }}
+        />
       </Card>
     </Col>
   )
@@ -170,12 +180,12 @@ export default function SuiviHulio() {
       />
 
       <Row gutter={[12, 12]} style={{ marginBottom: 20 }} wrap>
-        {kpiCard('Patients en traitement', kpis.patients, <UserOutlined />, '#1e293b', () => setVue('en_cours'))}
-        {kpiCard('Livraisons sous 7 jours', kpis.semaine, <CalendarOutlined />, '#2563eb', () => voirALivrer('7'))}
-        {kpiCard('Livraisons en retard', kpis.retards, <WarningOutlined />, kpis.retards ? '#dc2626' : '#94a3b8', () => voirALivrer())}
-        {kpiCard('Rappels à faire', kpis.rappels, <BellOutlined />, kpis.rappels ? '#ea580c' : '#94a3b8', () => voirALivrer())}
-        {kpiCard('Fin de traitement < 30 j', kpis.finProche, <CalendarOutlined />, kpis.finProche ? '#ca8a04' : '#94a3b8', () => setVue('en_cours'))}
-        {kpiCard('Produits en manque', produitsEnManque, <InboxOutlined />, produitsEnManque ? '#dc2626' : '#94a3b8',
+        {kpiCard('Patients en traitement', kpis.patients, <UserOutlined />, COULEURS.bleu, () => setVue('en_cours'))}
+        {kpiCard('Livraisons sous 7 jours', kpis.semaine, <CalendarOutlined />, COULEURS.bleu, () => voirALivrer('7'))}
+        {kpiCard('Livraisons en retard', kpis.retards, <WarningOutlined />, kpis.retards ? TONS_STATUT.danger.couleur : COULEURS.texteSecond, () => voirALivrer())}
+        {kpiCard('Rappels à faire', kpis.rappels, <BellOutlined />, kpis.rappels ? TONS_STATUT.alerte.couleur : COULEURS.texteSecond, () => voirALivrer())}
+        {kpiCard('Fin de traitement < 30 j', kpis.finProche, <CalendarOutlined />, kpis.finProche ? TONS_STATUT.alerte.couleur : COULEURS.texteSecond, () => setVue('en_cours'))}
+        {kpiCard('Produits en manque', produitsEnManque, <InboxOutlined />, produitsEnManque ? TONS_STATUT.danger.couleur : COULEURS.texteSecond,
           () => document.getElementById('stock-hulio')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))}
       </Row>
 

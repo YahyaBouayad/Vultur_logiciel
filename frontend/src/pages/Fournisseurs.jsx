@@ -1,4 +1,4 @@
-import { Tag, Typography, Form, Input, Switch, Button, Space, Badge, Modal, message } from 'antd'
+import { Tag, Typography, Form, Input, Switch, Button, Space, Modal, message } from 'antd'
 import {
   UserOutlined, BankOutlined, FileTextOutlined, CheckCircleOutlined, ClockCircleOutlined,
   RiseOutlined, FilePdfOutlined, CreditCardOutlined, PlusOutlined, EditOutlined,
@@ -9,10 +9,12 @@ import api from '../api/axios'
 import TiersPage from '../components/tiers/TiersPage'
 import TiersHistorique from '../components/tiers/TiersHistorique'
 import { totalLignes, formatDate } from '../components/tiers/tiersUtils'
+import StatutPill from '../components/StatutPill'
+import { COULEURS, TONS_STATUT } from '../theme'
 
 const { Text } = Typography
 
-const statutColor = { brouillon: 'default', envoyé: 'processing', reçu: 'success' }
+const statutTon = { brouillon: 'neutre', envoyé: 'info', reçu: 'succes' }
 const statutLabel = { brouillon: 'Brouillon', envoyé: 'Envoyé', reçu: 'Reçu' }
 
 const vide = <Text type="secondary">—</Text>
@@ -170,10 +172,10 @@ export default function Fournisseurs() {
               texteEnAttente={(m) => `${m.toFixed(2)} MAD en attente de réception`}
               vide="Aucun bon de commande pour ce fournisseur"
               kpis={(s) => [
-                { titre: 'Total BC', valeur: s.total, couleur: '#3b82f6', icone: <FileTextOutlined /> },
-                { titre: 'Reçus', valeur: s.finis, couleur: '#10b981', icone: <CheckCircleOutlined /> },
-                { titre: 'En cours', valeur: s.enCours, couleur: '#f59e0b', icone: <ClockCircleOutlined /> },
-                { titre: 'Total acheté (HT)', valeur: s.montantFini.toFixed(0), suffix: 'MAD', couleur: '#8b5cf6', icone: <RiseOutlined /> },
+                { titre: 'Total BC', valeur: s.total, couleur: COULEURS.bleu, icone: <FileTextOutlined /> },
+                { titre: 'Reçus', valeur: s.finis, couleur: TONS_STATUT.succes.couleur, icone: <CheckCircleOutlined /> },
+                { titre: 'En cours', valeur: s.enCours, couleur: TONS_STATUT.alerte.couleur, icone: <ClockCircleOutlined /> },
+                { titre: 'Total acheté (HT)', valeur: s.montantFini.toFixed(0), suffix: 'MAD', couleur: COULEURS.bleu, icone: <RiseOutlined /> },
               ]}
               colonnes={[
                 { title: 'N°', dataIndex: 'id', width: 70, render: v => <Text code>#{v}</Text> },
@@ -183,7 +185,7 @@ export default function Fournisseurs() {
                   title: 'Total HT', key: 'total', width: 140,
                   render: (_, r) => <Text strong>{totalLignes(r).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD</Text>,
                 },
-                { title: 'Statut', dataIndex: 'statut', width: 110, render: v => <Badge status={statutColor[v]} text={statutLabel[v] || v} /> },
+                { title: 'Statut', dataIndex: 'statut', width: 110, render: v => <StatutPill ton={statutTon[v] || 'neutre'} taille="petit">{statutLabel[v] || v}</StatutPill> },
                 {
                   title: '', key: 'actions', align: 'right',
                   render: (_, bc) => (
@@ -192,7 +194,7 @@ export default function Fournisseurs() {
                         Ouvrir
                       </Button>
                       {bc.has_pdf && (
-                        <Button size="small" icon={<FilePdfOutlined />} style={{ color: '#dc2626', borderColor: '#fecaca' }}
+                        <Button size="small" icon={<FilePdfOutlined />} style={{ color: TONS_STATUT.danger.couleur, borderColor: '#f3c1bb' }}
                           onClick={() => downloadPdf(bc)}>
                           PDF
                         </Button>
@@ -215,16 +217,16 @@ export default function Fournisseurs() {
       {/* RIB en grand (lecture / dictée au téléphone) */}
       <Modal
         zIndex={1100}
-        title={<Space><CreditCardOutlined style={{ color: '#64748b' }} />RIB bancaire — {ribFourn?.nom}</Space>}
+        title={<Space><CreditCardOutlined style={{ color: COULEURS.texteSecond }} />RIB bancaire — {ribFourn?.nom}</Space>}
         open={!!ribFourn}
         onCancel={() => setRibFourn(null)}
         footer={<Button size="large" onClick={() => setRibFourn(null)}>Fermer</Button>}
         width={460}
       >
         {ribFourn?.rib && (
-          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px 20px', textAlign: 'center' }}>
-            <Text type="secondary" style={{ fontSize: 14, display: 'block', marginBottom: 8 }}>Relevé d'Identité Bancaire</Text>
-            <Text copyable style={{ fontFamily: 'monospace', fontSize: 18, fontWeight: 700, letterSpacing: 1.5, color: '#1e293b' }}>
+          <div style={{ background: COULEURS.bleuTeinte, border: `1px solid ${COULEURS.bleuBordure}`, borderRadius: 16, padding: '16px 20px', textAlign: 'center' }}>
+            <Text type="secondary" style={{ fontSize: 15, display: 'block', marginBottom: 8 }}>Relevé d'Identité Bancaire</Text>
+            <Text copyable style={{ fontFamily: 'monospace', fontSize: 20, fontWeight: 700, letterSpacing: 1.5, color: COULEURS.graphite }}>
               {ribFourn.rib}
             </Text>
           </div>

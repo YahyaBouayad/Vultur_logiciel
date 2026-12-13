@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Drawer, Card, Row, Col, Space, Typography, Button, Tabs } from 'antd'
 import { PhoneOutlined, MailOutlined, EnvironmentOutlined, UserOutlined } from '@ant-design/icons'
 import RowActions from '../RowActions'
+import { COULEURS, POLICE_TITRE } from '../../theme'
 
 const { Text } = Typography
 
@@ -18,7 +19,7 @@ const { Text } = Typography
 function Coordonnee({ icone, libelle, children }) {
   return (
     <Space align="start">
-      <span style={{ color: '#64748b' }}>{icone}</span>
+      <span style={{ color: COULEURS.texteSecond }}>{icone}</span>
       {libelle && <Text type="secondary">{libelle} :</Text>}
       {children}
     </Space>
@@ -61,7 +62,7 @@ function ContenuFiche({ record, ongletInitial, boutons, boutonSupprimer, coordon
       </div>
 
       {/* Coordonnées */}
-      <Card size="small" style={{ borderRadius: 8, marginBottom: 16 }}>
+      <Card size="small" style={{ borderRadius: 20, marginBottom: 16 }} styles={{ body: { padding: '16px 20px' } }}>
         <Row gutter={[16, 8]}>
           {record.telephone && (
             <Col xs={24} sm={12}><Coordonnee icone={<PhoneOutlined />}><Text copyable>{record.telephone}</Text></Coordonnee></Col>
@@ -106,19 +107,19 @@ export default function TiersFiche({
     <Drawer
       title={record && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#1e293b', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, color: '#fff', flexShrink: 0 }}>
+          <div style={{ width: 44, height: 44, borderRadius: 14, background: COULEURS.bleuTeinte, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, color: COULEURS.bleuAction, flexShrink: 0 }}>
             {icone?.(record) || <UserOutlined />}
           </div>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 17, lineHeight: 1.3 }}>{record.nom}</div>
-            <div style={{ fontSize: 14, color: '#64748b', fontWeight: 400 }}>{sousTitre?.(record)}</div>
+            <div style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 22, lineHeight: 1.3, color: COULEURS.graphite }}>{record.nom}</div>
+            <div style={{ fontSize: 15, color: COULEURS.texteSecond, fontWeight: 400 }}>{sousTitre?.(record)}</div>
           </div>
         </div>
       )}
       open={open && !!record}
       onClose={onClose}
       size={largeur}
-      styles={{ body: { padding: '20px 24px', background: '#f8fafc' } }}
+      styles={{ body: { padding: '20px 24px', background: COULEURS.fond } }}
     >
       {record && (
         <ContenuFiche key={`${record.id}-${ouverture}`} record={record} ongletInitial={ongletInitial} {...reste} />

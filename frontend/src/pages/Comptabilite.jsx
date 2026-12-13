@@ -1,4 +1,4 @@
-import { Card, Col, Row, Statistic, Typography, Table, Tabs, Button, Badge, Empty, Dropdown, Modal, Tooltip, Tag } from 'antd'
+import { Card, Col, Row, Statistic, Typography, Table, Tabs, Button, Empty, Dropdown, Modal, Tooltip, Tag } from 'antd'
 import { DownloadOutlined, FilePdfOutlined, FileZipOutlined, DownOutlined } from '@ant-design/icons'
 import { useEffect, useState } from 'react'
 import dayjs from 'dayjs'
@@ -11,11 +11,21 @@ import { useSettings } from '../context/SettingsContext'
 import FacturePDF from '../components/pdf/FacturePDF'
 import AllFacturesPDF from '../components/pdf/AllFacturesPDF'
 import FactureHulioPDF from '../components/pdf/FactureHulioPDF'
+import NomCellule from '../components/NomCellule'
+import PageEnTete from '../components/PageEnTete'
+import StatutPill from '../components/StatutPill'
+import { COULEURS, POLICE_TITRE, TONS_STATUT } from '../theme'
 
 dayjs.extend(quarterOfYear)
 
-const { Title, Text } = Typography
+const { Text } = Typography
 const { RangePicker } = DatePicker
+
+// Indicateurs : carte blanche, libellé en texte secondaire, valeur en Lexend graphite
+const STYLE_KPI = {
+  title:   { fontSize: 16, color: COULEURS.texteSecond },
+  content: { fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 20, color: COULEURS.graphite },
+}
 
 const rangePresets = [
   { label: 'Ce mois',             value: [dayjs().startOf('month'),                      dayjs().endOf('month')] },
@@ -114,7 +124,7 @@ export default function Comptabilite() {
     },
     {
       title: 'Client', dataIndex: 'client_id',
-      render: id => clients.find(c => c.id === id)?.nom || '—',
+      render: id => <NomCellule nom={clients.find(c => c.id === id)?.nom} strong={false} />,
     },
     {
       title: 'Date', dataIndex: 'date_emission', width: 110,
@@ -139,9 +149,9 @@ export default function Comptabilite() {
     {
       title: 'Statut', dataIndex: 'statut', width: 100,
       render: v => {
-        const map = { émise: ['processing','Émise'], payée: ['success','Payée'], annulée: ['error','Annulée'] }
-        const [status, label] = map[v] || ['default', v]
-        return <Badge status={status} text={label} />
+        const map = { émise: ['info','Émise'], payée: ['succes','Payée'], annulée: ['neutre','Annulée', '✕'] }
+        const [ton, label, symbole] = map[v] || ['neutre', v]
+        return <StatutPill ton={ton} symbole={symbole} taille="petit">{label}</StatutPill>
       },
     },
   ]
@@ -154,7 +164,7 @@ export default function Comptabilite() {
     },
     {
       title: 'Fournisseur', dataIndex: 'fournisseur_id',
-      render: id => fournisseurs.find(f => f.id === id)?.nom || '—',
+      render: id => <NomCellule nom={fournisseurs.find(f => f.id === id)?.nom} strong={false} />,
     },
     {
       title: 'Date', dataIndex: 'date', width: 110,
@@ -175,9 +185,9 @@ export default function Comptabilite() {
     {
       title: 'Statut', dataIndex: 'statut', width: 100,
       render: v => {
-        const map = { brouillon: ['default','Brouillon'], envoyé: ['processing','Envoyé'], reçu: ['success','Reçu'] }
-        const [status, label] = map[v] || ['default', v]
-        return <Badge status={status} text={label} />
+        const map = { brouillon: ['neutre','Brouillon'], envoyé: ['info','Envoyé'], reçu: ['succes','Reçu'] }
+        const [ton, label] = map[v] || ['neutre', v]
+        return <StatutPill ton={ton} taille="petit">{label}</StatutPill>
       },
     },
   ]
@@ -261,13 +271,13 @@ export default function Comptabilite() {
   const exportMenuItems = [
     {
       key: 'pdf',
-      icon: <FilePdfOutlined style={{ color: '#dc2626' }} />,
+      icon: <FilePdfOutlined style={{ color: TONS_STATUT.danger.couleur }} />,
       label: 'Un seul PDF fusionné',
       onClick: downloadMergedPDF,
     },
     {
       key: 'zip',
-      icon: <FileZipOutlined style={{ color: '#f59e0b' }} />,
+      icon: <FileZipOutlined style={{ color: COULEURS.graphite }} />,
       label: 'Dossier ZIP (PDF séparés)',
       onClick: downloadZip,
     },
@@ -330,7 +340,7 @@ export default function Comptabilite() {
                 pagination={{ pageSize: 20, showTotal: t => `${t} facture(s)` }}
                 summary={() => (
                   <Table.Summary fixed>
-                    <Table.Summary.Row style={{ background: '#f8fafc' }}>
+                    <Table.Summary.Row style={{ background: '#f7f8fa' }}>
                       <Table.Summary.Cell colSpan={4} align="right">
                         <Text strong>Totaux période</Text>
                       </Table.Summary.Cell>
@@ -341,7 +351,7 @@ export default function Comptabilite() {
                         <Text strong>{fmt(tvaCollectee)} MAD</Text>
                       </Table.Summary.Cell>
                       <Table.Summary.Cell>
-                        <Text strong style={{ color: '#10b981' }}>
+                        <Text strong style={{ color: COULEURS.graphite }}>
                           {fmt(caHT + tvaCollectee)} MAD
                         </Text>
                       </Table.Summary.Cell>
@@ -377,7 +387,7 @@ export default function Comptabilite() {
                 pagination={{ pageSize: 20, showTotal: t => `${t} achat(s)` }}
                 summary={() => (
                   <Table.Summary fixed>
-                    <Table.Summary.Row style={{ background: '#f8fafc' }}>
+                    <Table.Summary.Row style={{ background: '#f7f8fa' }}>
                       <Table.Summary.Cell colSpan={3} align="right">
                         <Text strong>Totaux période</Text>
                       </Table.Summary.Cell>
@@ -388,7 +398,7 @@ export default function Comptabilite() {
                         <Text strong>{fmt(tvaDeductible)} MAD</Text>
                       </Table.Summary.Cell>
                       <Table.Summary.Cell>
-                        <Text strong style={{ color: '#ef4444' }}>
+                        <Text strong style={{ color: COULEURS.graphite }}>
                           {fmt(achatsHT * (1 + tauxTVA / 100))} MAD
                         </Text>
                       </Table.Summary.Cell>
@@ -407,9 +417,11 @@ export default function Comptabilite() {
   return (
     <div>
       {/* En-tête */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-        <Title level={4} style={{ margin: 0, color: '#1e293b' }}>Comptabilité</Title>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+      <PageEnTete
+        titre="Comptabilité"
+        sousTitre="Journaux des ventes et des achats, TVA et marge sur la période choisie."
+        actions={
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <RangePicker
             value={dateRange}
             onChange={handleRangeChange}
@@ -427,82 +439,83 @@ export default function Comptabilite() {
               size="large"
               icon={<DownloadOutlined />}
               loading={exportLoading}
-              style={{ background: '#1e293b', borderColor: '#1e293b', color: '#fff' }}
+              style={{ background: COULEURS.graphite, borderColor: COULEURS.graphite, color: COULEURS.blanc }}
             >
               Factures PDF <DownOutlined />
             </Button>
           </Dropdown>
         </div>
-      </div>
+        }
+      />
 
       {/* KPIs */}
       <Row gutter={[12, 12]} style={{ marginBottom: 24 }}>
         <Col xs={24} sm={12} lg={4}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #10b981' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="CA HT"
               value={fmt(caHT)}
               suffix="MAD"
-              valueStyle={{ color: '#10b981', fontSize: 17, fontWeight: 700 }}
+              styles={STYLE_KPI}
             />
-            <Text type="secondary" style={{ fontSize: 13 }}>{facturesActives.length} facture(s)</Text>
+            <Text type="secondary" style={{ fontSize: 15 }}>{facturesActives.length} facture(s)</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={4}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #ef4444' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="Achats HT"
               value={fmt(achatsHT)}
               suffix="MAD"
-              valueStyle={{ color: '#ef4444', fontSize: 17, fontWeight: 700 }}
+              styles={STYLE_KPI}
             />
-            <Text type="secondary" style={{ fontSize: 13 }}>{achatsFiltres.length} commande(s)</Text>
+            <Text type="secondary" style={{ fontSize: 15 }}>{achatsFiltres.length} commande(s)</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={4}>
-          <Card style={{ borderRadius: 10, borderTop: `3px solid ${margeBrute >= 0 ? '#3b82f6' : '#f59e0b'}` }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="Marge brute HT"
               value={fmt(margeBrute)}
               suffix="MAD"
-              valueStyle={{ color: margeBrute >= 0 ? '#3b82f6' : '#f59e0b', fontSize: 17, fontWeight: 700 }}
+              styles={STYLE_KPI}
             />
-            <Text type="secondary" style={{ fontSize: 13 }}>
+            <Text type="secondary" style={{ fontSize: 15 }}>
               {tauxMarge !== null ? `${tauxMarge.toFixed(1)}% du CA` : '—'}
             </Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={4}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #8b5cf6' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="TVA collectée"
               value={fmt(tvaCollectee)}
               suffix="MAD"
-              valueStyle={{ color: '#8b5cf6', fontSize: 17, fontWeight: 700 }}
+              styles={STYLE_KPI}
             />
-            <Text type="secondary" style={{ fontSize: 13 }}>Sur ventes HT</Text>
+            <Text type="secondary" style={{ fontSize: 15 }}>Sur ventes HT</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={4}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #06b6d4' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title={`TVA déductible (${tauxTVA}%)`}
               value={fmt(tvaDeductible)}
               suffix="MAD"
-              valueStyle={{ color: '#06b6d4', fontSize: 17, fontWeight: 700 }}
+              styles={STYLE_KPI}
             />
-            <Text type="secondary" style={{ fontSize: 13 }}>Sur achats HT</Text>
+            <Text type="secondary" style={{ fontSize: 15 }}>Sur achats HT</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={4}>
-          <Card style={{ borderRadius: 10, borderTop: `3px solid ${soldeTVA >= 0 ? '#f59e0b' : '#10b981'}` }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="Solde TVA"
               value={fmt(Math.abs(soldeTVA))}
               suffix="MAD"
-              valueStyle={{ color: soldeTVA >= 0 ? '#f59e0b' : '#10b981', fontSize: 17, fontWeight: 700 }}
+              styles={STYLE_KPI}
             />
-            <Text type="secondary" style={{ fontSize: 13 }}>
+            <Text type="secondary" style={{ fontSize: 15 }}>
               {soldeTVA > 0 ? 'À reverser' : soldeTVA < 0 ? 'Crédit TVA' : 'Équilibré'}
             </Text>
           </Card>
@@ -510,7 +523,7 @@ export default function Comptabilite() {
       </Row>
 
       {/* Journaux */}
-      <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
         <Tabs items={tabItems} />
       </div>
     </div>

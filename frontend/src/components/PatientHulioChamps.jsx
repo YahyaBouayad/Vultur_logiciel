@@ -1,4 +1,5 @@
 import { Form, Input, Divider, Row, Col } from 'antd'
+import { COULEURS, POLICE_TITRE } from '../theme'
 
 // Champs du formulaire « patient Hulio », à placer dans un <Form> Ant Design.
 // Mêmes champs, libellés et validations que les formulaires actuels de Clients.jsx
@@ -33,7 +34,7 @@ export default function PatientHulioChamps({ mode = 'complet', autoFocus = false
         </>
       )}
 
-      <Divider titlePlacement="start" style={{ fontSize: 15 }}>Assurance (facture ANAM)</Divider>
+      <Divider titlePlacement="start" style={{ fontSize: 17, fontFamily: POLICE_TITRE, fontWeight: 600, color: COULEURS.graphite }}>Assurance (facture ANAM)</Divider>
       <Form.Item name="nom_assure" label="Nom et prénom de l'assuré" extra="Laisser vide si le patient est lui-même l'assuré">
         <Input />
       </Form.Item>

@@ -7,6 +7,7 @@ import {
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import api from '../api/axios'
+import { COULEURS } from '../theme'
 
 // Libellé français, icône et ordre d'affichage de chaque type renvoyé par GET /recherche
 const TYPES = [
@@ -42,7 +43,7 @@ function construireOptions(resultats) {
     if (!items.length) continue
     groupes.push({
       label: (
-        <span style={{ fontSize: 13, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+        <span style={{ fontSize: 14, fontWeight: 700, color: COULEURS.texteSecond }}>
           {def.libelle}
         </span>
       ),
@@ -50,11 +51,11 @@ function construireOptions(resultats) {
         value: cleResultat(r),
         label: (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '2px 0' }}>
-            <span style={{ fontSize: 18, color: '#3b82f6', flexShrink: 0 }}>{def.icone}</span>
+            <span style={{ fontSize: 18, color: COULEURS.bleuAction, flexShrink: 0 }}>{def.icone}</span>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 15, fontWeight: 600, color: '#1e293b', whiteSpace: 'normal' }}>{r.titre}</div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: COULEURS.graphite, whiteSpace: 'normal' }}>{r.titre}</div>
               {r.sous_titre && (
-                <div style={{ fontSize: 13, color: '#64748b', whiteSpace: 'normal' }}>{r.sous_titre}</div>
+                <div style={{ fontSize: 14, color: COULEURS.texteSecond, whiteSpace: 'normal' }}>{r.sous_titre}</div>
               )}
             </div>
           </div>
@@ -152,19 +153,20 @@ export default function RechercheGlobale() {
       filterOption={false}
       defaultActiveFirstOption
       notFoundContent={contenuVide}
-      popupMatchSelectWidth={480}
+      popupMatchSelectWidth={560}
       listHeight={440}
-      style={{ width: '100%', maxWidth: 480 }}
+      style={{ width: '100%', maxWidth: 720 }}
     >
       <Input
         size="large"
         aria-label="Recherche globale"
+        style={{ height: 54, borderRadius: 14, borderWidth: 2, borderColor: COULEURS.ligne, background: '#fff', fontSize: 17, paddingInline: 16 }}
         placeholder="Rechercher une facture, un client, un produit…"
-        prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+        prefix={<SearchOutlined style={{ color: COULEURS.graphite, fontSize: 20, marginRight: 6 }} />}
         suffix={
           chargement
             ? <Spin size="small" />
-            : <span style={{ fontSize: 12, color: '#94a3b8', border: '1px solid #e2e8f0', borderRadius: 4, padding: '0 6px' }}>Ctrl+K</span>
+            : <span style={{ fontSize: 14, color: COULEURS.texteSecond, border: `1px solid ${COULEURS.ligne}`, borderRadius: 6, padding: '2px 8px' }}>Ctrl K</span>
         }
       />
     </AutoComplete>

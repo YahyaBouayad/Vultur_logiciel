@@ -17,12 +17,23 @@ import RapportInventairePDF from '../components/pdf/RapportInventairePDF'
 import RowActions from '../components/RowActions'
 import PageEnTete from '../components/PageEnTete'
 import useActionUrl from '../hooks/useActionUrl'
+import StatutPill from '../components/StatutPill'
+import { COULEURS, POLICE_TITRE, TONS_STATUT } from '../theme'
 import {
   TYPES_PRODUIT, TYPE_COLOR, MOTIFS_STOCK, STATUT_INVENTAIRE, perimetreLabel,
   fmtQte, fmtEcart, fmtMontant, fmtDateHeure, calculerTotauxEcarts, telechargerBlob, arrondiPy,
 } from '../utils/stock'
 
 const { Title, Text } = Typography
+
+// Ton de la pastille de statut d'un inventaire (affichage seul)
+const TON_INVENTAIRE = { en_cours: 'info', 'validé': 'succes', 'annulé': 'neutre' }
+const VERT = TONS_STATUT.succes.couleur
+const ROUGE = TONS_STATUT.danger.couleur
+const STYLE_KPI = {
+  title:   { fontSize: 16, color: COULEURS.texteSecond },
+  content: { fontFamily: POLICE_TITRE, fontWeight: 600, color: COULEURS.graphite },
+}
 
 const AUTOSAVE_MS = 800
 const DELAIS_NOUVEL_ESSAI_MS = [3000, 10000]  // nouvel essai automatique (réseau / 5xx), puis bouton « Réessayer »
@@ -78,26 +89,26 @@ const LigneComptage = memo(function LigneComptage({ ligne, aveugle, readOnly, er
   const ecart = aveugle ? null : ecartLigne(ligne)
   const compte = ligne.quantite_comptee !== null
   const afficherMotif = compte && (aveugle ? true : ecart !== null && ecart !== 0)
-  const fond = !compte ? undefined : ecart > 0 ? '#f0fdf4' : ecart < 0 ? '#fef2f2' : '#f8fafc'
-  const couleurEcart = ecart > 0 ? '#16a34a' : ecart < 0 ? '#dc2626' : '#94a3b8'
+  const fond = !compte ? undefined : ecart > 0 ? TONS_STATUT.succes.fond : ecart < 0 ? TONS_STATUT.danger.fond : '#f7f8fa'
+  const couleurEcart = ecart > 0 ? VERT : ecart < 0 ? ROUGE : COULEURS.texteSecond
 
   return (
-    <tr className="inv-row" style={{ background: erreur ? '#fff1f0' : fond }}>
+    <tr className="inv-row" style={{ background: erreur ? TONS_STATUT.danger.fond : fond }}>
       <td>
-        <Text code style={{ fontSize: 12 }}>{ligne.reference}</Text>
+        <Text code style={{ fontSize: 14 }}>{ligne.reference}</Text>
         {erreur && (
           <Tooltip title={`Non enregistrée : ${erreur}`}>
-            <WarningOutlined style={{ color: '#dc2626', marginLeft: 4 }} />
+            <WarningOutlined style={{ color: ROUGE, marginLeft: 4 }} />
           </Tooltip>
         )}
       </td>
       <td style={{ fontWeight: 500 }}>{ligne.nom}</td>
       <td>
         {ligne.type_produit
-          ? <Tag color={TYPE_COLOR[ligne.type_produit] || 'default'} style={{ fontSize: 11, marginRight: 0 }}>{ligne.type_produit}</Tag>
+          ? <Tag color={TYPE_COLOR[ligne.type_produit] || 'default'} style={{ fontSize: 13, marginRight: 0 }}>{ligne.type_produit}</Tag>
           : <Text type="secondary">—</Text>}
       </td>
-      <td style={{ color: '#64748b' }}>{ligne.unite}</td>
+      <td style={{ color: COULEURS.texteSecond }}>{ligne.unite}</td>
       {!aveugle && <td style={{ textAlign: 'right', fontWeight: 600 }}>{fmtQte(ligne.stock_theorique)}</td>}
       <td>
         {readOnly ? (
@@ -153,7 +164,7 @@ const LigneComptage = memo(function LigneComptage({ ligne, aveugle, readOnly, er
       </td>
       <td>
         {readOnly
-          ? <Text type="secondary" style={{ fontSize: 12 }}>{ligne.notes}</Text>
+          ? <Text type="secondary" style={{ fontSize: 14 }}>{ligne.notes}</Text>
           : (
             <Input
               size="small"
@@ -525,20 +536,20 @@ function ComptageInventaire({ inventaireId, onRetour }) {
   return (
     <div>
       <style>{`
-        .inv-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
-        .inv-table thead th { position: sticky; top: 0; z-index: 2; background: #f1f5f9; color: #334155;
-          font-weight: 600; text-align: left; padding: 8px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
-        .inv-table td { padding: 4px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
-        .inv-row:focus-within td { background: #eff6ff; }
-        .inv-row:focus-within td:first-child { box-shadow: inset 3px 0 0 #3b82f6; }
+        .inv-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15px; }
+        .inv-table thead th { position: sticky; top: 0; z-index: 2; background: #f7f8fa; color: ${COULEURS.texteSecond};
+          font-weight: 700; text-align: left; padding: 10px 8px; border-bottom: 1px solid ${COULEURS.ligneDouce}; white-space: nowrap; }
+        .inv-table td { padding: 6px 8px; border-bottom: 1px solid ${COULEURS.ligneDouce}; vertical-align: middle; }
+        .inv-row:focus-within td { background: ${COULEURS.bleuTeinte}; }
+        .inv-row:focus-within td:first-child { box-shadow: inset 4px 0 0 ${COULEURS.bleu}; }
       `}</style>
 
       {/* En-tête */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
         <Space size={12} wrap>
           <Button icon={<ArrowLeftOutlined />} onClick={retour}>Retour</Button>
-          <Title level={4} style={{ margin: 0, color: '#1e293b' }}>{inv.numero}</Title>
-          <Tag color={statut.color}>{statut.label}</Tag>
+          <Title level={2} style={{ margin: 0, color: COULEURS.graphite, fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 28 }}>{inv.numero}</Title>
+          <StatutPill ton={TON_INVENTAIRE[inv.statut] || 'neutre'}>{statut.label}</StatutPill>
           <Text type="secondary">{perimetreLabel(inv)}</Text>
           {inv.comptage_aveugle && <Tag icon={<EyeInvisibleOutlined />} color="gold">Comptage à l'aveugle</Tag>}
           {indicateur}
@@ -559,8 +570,7 @@ function ComptageInventaire({ inventaireId, onRetour }) {
                 okText="Oui, annuler" cancelText="Non" onConfirm={annuler}>
                 <Button danger icon={<StopOutlined />}>Annuler l'inventaire</Button>
               </Popconfirm>
-              <Button type="primary" icon={<CheckCircleOutlined />} onClick={ouvrirValidation}
-                style={{ background: '#16a34a', borderColor: '#16a34a' }}>
+              <Button type="primary" icon={<CheckCircleOutlined />} onClick={ouvrirValidation}>
                 Valider l'inventaire
               </Button>
             </>
@@ -568,14 +578,14 @@ function ComptageInventaire({ inventaireId, onRetour }) {
         </Space>
       </div>
 
-      <div style={{ background: '#fff', borderRadius: 10, padding: 16, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
         <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
           <div style={{ flex: '1 1 260px', minWidth: 220 }}>
-            <Text style={{ fontSize: 12, color: '#64748b' }}>
+            <Text style={{ fontSize: 15, color: COULEURS.texteSecond }}>
               Progression : <b>{stats.comptees}</b> / {stats.total} comptés
-              {!aveugle && <> · <b style={{ color: stats.ecarts ? '#dc2626' : undefined }}>{stats.ecarts}</b> écart(s)</>}
+              {!aveugle && <> · <b style={{ color: stats.ecarts ? ROUGE : undefined }}>{stats.ecarts}</b> écart(s)</>}
             </Text>
-            <Progress percent={pct} size="small" strokeColor={pct === 100 ? '#16a34a' : '#3b82f6'} style={{ margin: 0 }} />
+            <Progress percent={pct} size="small" strokeColor={pct === 100 ? VERT : COULEURS.bleu} style={{ margin: 0 }} />
           </div>
           <Input
             ref={rechercheRef}
@@ -604,7 +614,7 @@ function ComptageInventaire({ inventaireId, onRetour }) {
             title="Comptage à l'aveugle : le stock théorique et les écarts sont masqués jusqu'à la validation." />
         )}
         {!readOnly && (
-          <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 8 }}>
+          <Text type="secondary" style={{ display: 'block', fontSize: 15, marginBottom: 10 }}>
             Saisie rapide : <b>Entrée</b> ou <b>↓</b> passe à la ligne suivante, <b>↑</b> à la précédente. Enregistrement automatique.
             {' '}Le stock théorique d'une ligne est relu au moment où sa quantité est saisie : saisissez-la au moment
             du comptage (ou peu après si vous comptez sur papier) et évitez tout mouvement sur un produit entre son
@@ -612,7 +622,7 @@ function ComptageInventaire({ inventaireId, onRetour }) {
           </Text>
         )}
 
-        <div style={{ maxHeight: 'calc(100vh - 330px)', minHeight: 300, overflow: 'auto', border: '1px solid #e2e8f0', borderRadius: 8 }}>
+        <div style={{ maxHeight: 'calc(100vh - 330px)', minHeight: 300, overflow: 'auto', border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 12 }}>
           <table className="inv-table">
             <colgroup>
               <col style={{ width: 130 }} />
@@ -665,8 +675,7 @@ function ComptageInventaire({ inventaireId, onRetour }) {
         width={620}
         footer={[
           <Button key="annuler" onClick={() => setRecap(null)}>Annuler</Button>,
-          <Button key="ok" type="primary" loading={validating} onClick={valider}
-            style={{ background: '#16a34a', borderColor: '#16a34a' }}>
+          <Button key="ok" type="primary" loading={validating} onClick={valider}>
             {nonComptesRecap > 0 ? 'Valider (non comptés inchangés)' : 'Valider et ajuster le stock'}
           </Button>,
         ]}
@@ -674,11 +683,11 @@ function ComptageInventaire({ inventaireId, onRetour }) {
         {recap && (
           <>
             <Row gutter={12} style={{ marginBottom: 16 }}>
-              <Col span={12}><Card size="small"><Statistic title="Lignes comptées" value={recap.nb_comptees} suffix={`/ ${recap.nb_lignes}`} /></Card></Col>
+              <Col span={12}><Card size="small" style={{ borderRadius: 20 }}><Statistic title="Lignes comptées" value={recap.nb_comptees} suffix={`/ ${recap.nb_lignes}`} styles={STYLE_KPI} /></Card></Col>
               <Col span={12}>
-                <Card size="small">
+                <Card size="small" style={{ borderRadius: 20 }}>
                   <Statistic title="Non comptées" value={nonComptesRecap}
-                    styles={{ content: { color: nonComptesRecap ? '#f59e0b' : '#16a34a' } }} />
+                    styles={{ ...STYLE_KPI, content: { ...STYLE_KPI.content, color: nonComptesRecap ? TONS_STATUT.alerte.couleur : VERT } }} />
                 </Card>
               </Col>
             </Row>
@@ -689,9 +698,9 @@ function ComptageInventaire({ inventaireId, onRetour }) {
             ) : (
               <div style={{ marginBottom: 12 }}>
                 <Text strong>Écarts ({recap.nb_ecarts} ligne(s))</Text>
-                <table style={{ width: '100%', marginTop: 6, borderCollapse: 'collapse', fontSize: 13 }}>
+                <table style={{ width: '100%', marginTop: 6, borderCollapse: 'collapse', fontSize: 15 }}>
                   <thead>
-                    <tr style={{ background: '#f1f5f9' }}>
+                    <tr style={{ background: '#f7f8fa' }}>
                       <th style={{ textAlign: 'left', padding: '6px 10px' }} />
                       <th style={{ textAlign: 'right', padding: '6px 10px' }}>Prix de vente</th>
                       <th style={{ textAlign: 'right', padding: '6px 10px' }}>Prix d'achat</th>
@@ -703,10 +712,10 @@ function ComptageInventaire({ inventaireId, onRetour }) {
                       ['Pertes', recap.pertes_vente, recap.pertes_achat],
                       ['Écart net', recap.ecart_net_vente, recap.ecart_net_achat],
                     ].map(([lib, v, a]) => (
-                      <tr key={lib} style={{ borderTop: '1px solid #e2e8f0', fontWeight: lib === 'Écart net' ? 700 : 500 }}>
-                        <td style={{ padding: '6px 10px', color: '#475569' }}>{lib}</td>
+                      <tr key={lib} style={{ borderTop: `1px solid ${COULEURS.ligneDouce}`, fontWeight: lib === 'Écart net' ? 700 : 500 }}>
+                        <td style={{ padding: '6px 10px', color: COULEURS.texteSecond }}>{lib}</td>
                         {[v, a].map((x, i) => (
-                          <td key={i} style={{ padding: '6px 10px', textAlign: 'right', color: x > 0 ? '#16a34a' : x < 0 ? '#dc2626' : undefined }}>
+                          <td key={i} style={{ padding: '6px 10px', textAlign: 'right', color: x > 0 ? VERT : x < 0 ? ROUGE : undefined }}>
                             {x > 0 ? '+' : ''}{fmtMontant(x)} {settings.devise || 'MAD'}
                           </td>
                         ))}
@@ -717,7 +726,7 @@ function ComptageInventaire({ inventaireId, onRetour }) {
               </div>
             )}
             {!aveugle && recap.nb_sans_prix_achat > 0 && (
-              <Text type="warning" style={{ display: 'block', fontSize: 12, marginBottom: 12 }}>
+              <Text type="warning" style={{ display: 'block', fontSize: 15, marginBottom: 12 }}>
                 {recap.nb_sans_prix_achat} écart(s) sur des produits sans prix d'achat, exclu(s) de la valorisation achat.
               </Text>
             )}
@@ -727,7 +736,7 @@ function ComptageInventaire({ inventaireId, onRetour }) {
                 title={`${nonComptesRecap} ligne(s) n'ont pas été comptées`}
                 description="Elles seront considérées comme inchangées (aucun ajustement). Pour les compter d'abord, cliquez sur « Annuler »." />
             )}
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 15 }}>
               La validation applique les écarts au stock (mouvements d'entrée / sortie) et ne peut pas être annulée.
             </Text>
           </>
@@ -884,7 +893,7 @@ export default function Inventaire() {
   const columns = [
     {
       title: 'Numéro', dataIndex: 'numero', key: 'numero', width: 140,
-      render: (v) => <Text strong style={{ color: '#1e40af' }}>{v}</Text>,
+      render: (v) => <Text strong style={{ color: COULEURS.graphite }}>{v}</Text>,
     },
     {
       title: 'Date', dataIndex: 'date_creation', key: 'date', width: 170,
@@ -900,13 +909,13 @@ export default function Inventaire() {
       render: (_, r) => (
         <Space size={4} wrap>
           <span>{perimetreLabel(r)}</span>
-          {r.comptage_aveugle && <Tooltip title="Comptage à l'aveugle"><EyeInvisibleOutlined style={{ color: '#b45309' }} /></Tooltip>}
+          {r.comptage_aveugle && <Tooltip title="Comptage à l'aveugle"><EyeInvisibleOutlined style={{ color: TONS_STATUT.alerte.couleur }} /></Tooltip>}
         </Space>
       ),
     },
     {
       title: 'Statut', dataIndex: 'statut', key: 'statut', width: 110,
-      render: (v) => { const s = STATUT_INVENTAIRE[v] || { label: v, color: 'default' }; return <Tag color={s.color}>{s.label}</Tag> },
+      render: (v) => { const s = STATUT_INVENTAIRE[v] || { label: v, color: 'default' }; return <StatutPill ton={TON_INVENTAIRE[v] || 'neutre'} taille="petit">{s.label}</StatutPill> },
     },
     {
       title: 'Progression', key: 'progression', width: 180,
@@ -916,7 +925,7 @@ export default function Inventaire() {
           <div>
             <Text style={{ fontSize: 13 }}>{r.nb_comptees} / {r.nb_lignes} comptés</Text>
             <Progress percent={pct} size="small" showInfo={false} style={{ margin: 0 }}
-              strokeColor={pct === 100 ? '#16a34a' : '#3b82f6'} />
+              strokeColor={pct === 100 ? VERT : COULEURS.bleu} />
           </div>
         )
       },
@@ -925,7 +934,7 @@ export default function Inventaire() {
       title: 'Écarts', dataIndex: 'nb_ecarts', key: 'nb_ecarts', width: 80, align: 'center',
       render: (v, r) => (r.comptage_aveugle && r.statut === 'en_cours')
         ? <Text type="secondary">—</Text>
-        : <Text strong style={{ color: v ? '#dc2626' : '#94a3b8' }}>{v ?? 0}</Text>,
+        : <Text strong style={{ color: v ? ROUGE : COULEURS.texteSecond }}>{v ?? 0}</Text>,
     },
     {
       title: 'Actions', key: 'actions', width: 210,
@@ -938,14 +947,13 @@ export default function Inventaire() {
       <PageEnTete
         titre="Inventaire"
         actions={
-          <Button type="primary" icon={<PlusOutlined />} onClick={ouvrirCreation}
-            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+          <Button type="primary" size="large" icon={<PlusOutlined />} onClick={ouvrirCreation}>
             Nouvel inventaire
           </Button>
         }
       />
 
-      <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
         <Table
           columns={columns}
           dataSource={liste}
@@ -1004,7 +1012,7 @@ export default function Inventaire() {
           <Form.Item name="comptage_aveugle" valuePropName="checked" style={{ marginBottom: 4 }}>
             <Checkbox>Comptage à l'aveugle</Checkbox>
           </Form.Item>
-          <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 16 }}>
+          <Text type="secondary" style={{ display: 'block', fontSize: 15, marginBottom: 16 }}>
             Le stock théorique et les écarts ne sont pas affichés pendant le comptage (ni sur la feuille de comptage),
             pour éviter que le compteur soit influencé. Ils sont révélés à la validation.
           </Text>

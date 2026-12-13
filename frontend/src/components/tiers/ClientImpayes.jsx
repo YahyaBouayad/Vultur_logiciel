@@ -1,6 +1,7 @@
 import { Table, Tag, Typography, Empty, Button, Space } from 'antd'
 import { DollarOutlined, EyeOutlined } from '@ant-design/icons'
 import { formatMontant, formatDate } from './tiersUtils'
+import { COULEURS, POLICE_TITRE, TONS_STATUT } from '../../theme'
 
 const { Text } = Typography
 
@@ -35,7 +36,7 @@ export default function ClientImpayes({ impayes, chargement, onEncaisser, onVoir
       dataIndex: 'solde',
       width: 140,
       align: 'right',
-      render: v => <Text strong style={{ color: '#dc2626' }}>{formatMontant(v)}</Text>,
+      render: v => <Text strong style={{ color: TONS_STATUT.danger.couleur }}>{formatMontant(v)}</Text>,
     },
     {
       title: '',
@@ -53,9 +54,9 @@ export default function ClientImpayes({ impayes, chargement, onEncaisser, onVoir
   return (
     <>
       {impayes.length > 0 && (
-        <div style={{ marginBottom: 12, fontSize: 15 }}>
-          <Text>Total restant à payer : </Text>
-          <Text strong style={{ color: '#dc2626', fontSize: 17 }}>{formatMontant(totalSolde)}</Text>
+        <div style={{ marginBottom: 14, fontSize: 16, background: COULEURS.bleuTeinte, border: `1px solid ${COULEURS.bleuBordure}`, borderRadius: 16, padding: '12px 16px' }}>
+          <Text style={{ fontSize: 16 }}>Total restant à payer : </Text>
+          <Text strong style={{ color: COULEURS.graphite, fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 20 }}>{formatMontant(totalSolde)}</Text>
           <Text type="secondary"> (TTC, avoirs et paiements déjà déduits)</Text>
         </div>
       )}

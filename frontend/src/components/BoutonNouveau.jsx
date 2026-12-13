@@ -42,7 +42,7 @@ export default function BoutonNouveau() {
         },
       }}
     >
-      <Button type="primary" size="large" icon={<PlusOutlined />} style={{ fontWeight: 600 }}>
+      <Button type="primary" size="large" icon={<PlusOutlined />} style={{ height: 54, paddingInline: 24, borderRadius: 14, fontSize: 18 }}>
         Nouveau <DownOutlined style={{ fontSize: 12 }} />
       </Button>
     </Dropdown>

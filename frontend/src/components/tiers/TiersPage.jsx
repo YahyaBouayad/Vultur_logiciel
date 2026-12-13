@@ -9,6 +9,7 @@ import useActionUrl from '../../hooks/useActionUrl'
 import usePersistentState from '../../hooks/usePersistentState'
 import TiersFiche from './TiersFiche'
 import { filtrerTiers } from './tiersUtils'
+import { COULEURS } from '../../theme'
 
 const { Text } = Typography
 
@@ -139,6 +140,7 @@ export default function TiersPage({ config }) {
       title: 'Actions',
       key: 'actions',
       align: 'right',
+      fixed: 'right',
       render: (_, record) => {
         const { principales = [], autres = [] } = config.actionsLigne(record, ctx)
         return <RowActions principales={principales} autres={autres} />
@@ -158,10 +160,10 @@ export default function TiersPage({ config }) {
         }
       />
 
-      <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <Input
-            prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+            prefix={<SearchOutlined style={{ color: COULEURS.texteSecond }} />}
             placeholder={config.placeholderRecherche}
             value={recherche}
             onChange={(e) => setRecherche(e.target.value)}

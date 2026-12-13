@@ -1,7 +1,7 @@
 import {
   Table, Button, Input, Space, Typography, Modal, Form,
   Select, InputNumber, Popconfirm, message, Tooltip, Drawer,
-  Divider, Badge, DatePicker, Upload, Popover, Segmented,
+  Divider, DatePicker, Upload, Popover, Segmented,
 } from 'antd'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
@@ -15,11 +15,14 @@ import RowActions from '../components/RowActions'
 import PageEnTete from '../components/PageEnTete'
 import useActionUrl from '../hooks/useActionUrl'
 import usePersistentState from '../hooks/usePersistentState'
+import NomCellule from '../components/NomCellule'
+import StatutPill from '../components/StatutPill'
+import { COULEURS, TONS_STATUT, POLICE_TITRE } from '../theme'
 
 const { Text } = Typography
 
 const CYCLE       = ['brouillon', 'envoyé', 'reçu']
-const statutColor = { brouillon: 'default', envoyé: 'processing', reçu: 'success' }
+const statutTon   = { brouillon: 'neutre', envoyé: 'info', reçu: 'succes' }
 const statutLabel = { brouillon: 'Brouillon', envoyé: 'Envoyé', reçu: 'Reçu' }
 
 const nextAction = {
@@ -46,7 +49,8 @@ function BoutonAction({ item }) {
       danger={item.danger}
       icon={item.icon}
       onClick={item.confirm ? undefined : item.onClick}
-      style={item.primary ? { minWidth: 200 } : undefined}
+      block={item.primary}
+      style={item.primary ? { height: 56, fontSize: 19 } : undefined}
     >
       {item.label}
     </Button>
@@ -413,7 +417,7 @@ export default function Achats() {
       dataIndex: 'id',
       key: 'id',
       width: 90,
-      render: (v) => <Text strong style={{ color: '#1d4ed8' }}>#{numBC(v)}</Text>,
+      render: (v) => <Text strong style={{ color: COULEURS.bleuAction }}>#{numBC(v)}</Text>,
     },
     {
       title: 'Fournisseur',
@@ -421,7 +425,7 @@ export default function Achats() {
       key: 'fournisseur_id',
       render: (id) => {
         const f = fournisseursById.get(id)
-        return <Text strong>{f?.nom || '—'}</Text>
+        return <NomCellule nom={f?.nom} />
       },
     },
     {
@@ -436,7 +440,7 @@ export default function Achats() {
       dataIndex: 'statut',
       key: 'statut',
       width: 120,
-      render: (v) => <Badge status={statutColor[v]} text={statutLabel[v]} />,
+      render: (v) => <StatutPill ton={statutTon[v]} taille="petit">{statutLabel[v] ?? v}</StatutPill>,
     },
     {
       title: 'Total',
@@ -473,7 +477,6 @@ export default function Achats() {
                     Annuler
                   </Button>
                   <Button type="primary"
-                    style={{ background: '#1e293b', borderColor: '#1e293b' }}
                     onClick={() => saveNote(record, noteEdit.value)}>
                     Enregistrer
                   </Button>
@@ -489,7 +492,7 @@ export default function Achats() {
               ) : (
                 <Text type="secondary" style={{ fontSize: 14, fontStyle: 'italic' }}>Ajouter une note…</Text>
               )}
-              <EditOutlined style={{ color: '#94a3b8', fontSize: 13, flexShrink: 0 }} />
+              <EditOutlined style={{ color: '#94a3b8', fontSize: 14, flexShrink: 0 }} />
             </div>
           </Popover>
         </div>
@@ -525,17 +528,16 @@ export default function Achats() {
         titre="Bons de commande"
         sousTitre="Commandes passées aux fournisseurs : brouillon → envoyé → reçu (le stock augmente à la réception)"
         actions={
-          <Button type="primary" size="large" icon={<PlusOutlined />} onClick={openAdd}
-            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+          <Button type="primary" size="large" icon={<PlusOutlined />} onClick={openAdd}>
             Nouveau bon de commande
           </Button>
         }
       />
 
-      <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
           <Input
-            prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+            prefix={<SearchOutlined style={{ color: COULEURS.texteSecond }} />}
             placeholder="Rechercher par N° ou fournisseur..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -651,7 +653,7 @@ export default function Achats() {
                 onChange={(v) => updateLigne(idx, 'remise', v ?? 0)}
                 style={{ width: '100%' }} suffix="%"
               />
-              <div style={{ textAlign: 'right', fontWeight: 600, fontSize: 13, color: '#0f172a', whiteSpace: 'nowrap' }}>
+              <div style={{ textAlign: 'right', fontWeight: 700, fontSize: 14, color: COULEURS.texte, whiteSpace: 'nowrap' }}>
                 {totalLigne(ligne).toFixed(2)} MAD
               </div>
               <Button icon={<MinusCircleOutlined />} danger
@@ -684,40 +686,40 @@ export default function Achats() {
                 {tvaActive && (
                   <div style={{
                     display: 'grid', gridTemplateColumns: '1fr 1fr 1fr',
-                    gap: 1, marginBottom: 1, borderRadius: '8px 8px 0 0', overflow: 'hidden',
-                    border: '1px solid #e2e8f0', borderBottom: 'none',
+                    gap: 1, marginBottom: 1, borderRadius: '12px 12px 0 0', overflow: 'hidden',
+                    border: `1px solid ${COULEURS.ligneDouce}`, borderBottom: 'none',
                   }}>
-                    <div style={{ background: '#f8fafc', padding: '10px 14px', textAlign: 'center' }}>
-                      <div style={{ color: '#94a3b8', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total HT</div>
-                      <div style={{ fontWeight: 700, fontSize: 14, color: '#1e293b', marginTop: 3 }}>
-                        {displayHT.toFixed(2)} <span style={{ fontSize: 13, color: '#94a3b8' }}>MAD</span>
+                    <div style={{ background: '#f7f8fa', padding: '10px 14px', textAlign: 'center' }}>
+                      <div style={{ color: COULEURS.texteSecond, fontSize: 14, fontWeight: 700 }}>Total HT</div>
+                      <div style={{ fontWeight: 700, fontSize: 16, color: COULEURS.graphite, marginTop: 3 }}>
+                        {displayHT.toFixed(2)} <span style={{ fontSize: 13, color: COULEURS.texteSecond }}>MAD</span>
                       </div>
                     </div>
-                    <div style={{ background: '#fffbeb', padding: '10px 14px', textAlign: 'center', borderLeft: '1px solid #e2e8f0', borderRight: '1px solid #e2e8f0' }}>
-                      <div style={{ color: '#b45309', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>TVA 20%</div>
-                      <div style={{ fontWeight: 700, fontSize: 14, color: '#92400e', marginTop: 3 }}>
-                        {displayTVA.toFixed(2)} <span style={{ fontSize: 13, color: '#b45309' }}>MAD</span>
+                    <div style={{ background: TONS_STATUT.alerte.fond, padding: '10px 14px', textAlign: 'center', borderLeft: `1px solid ${COULEURS.ligneDouce}`, borderRight: `1px solid ${COULEURS.ligneDouce}` }}>
+                      <div style={{ color: TONS_STATUT.alerte.couleur, fontSize: 14, fontWeight: 700 }}>TVA 20%</div>
+                      <div style={{ fontWeight: 700, fontSize: 16, color: TONS_STATUT.alerte.couleur, marginTop: 3 }}>
+                        {displayTVA.toFixed(2)} <span style={{ fontSize: 13, color: TONS_STATUT.alerte.couleur }}>MAD</span>
                       </div>
                     </div>
-                    <div style={{ background: '#f0fdf4', padding: '10px 14px', textAlign: 'center' }}>
-                      <div style={{ color: '#166534', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total TTC</div>
-                      <div style={{ fontWeight: 700, fontSize: 14, color: '#15803d', marginTop: 3 }}>
-                        {displayTTC.toFixed(2)} <span style={{ fontSize: 13, color: '#166534' }}>MAD</span>
+                    <div style={{ background: TONS_STATUT.succes.fond, padding: '10px 14px', textAlign: 'center' }}>
+                      <div style={{ color: TONS_STATUT.succes.couleur, fontSize: 14, fontWeight: 700 }}>Total TTC</div>
+                      <div style={{ fontWeight: 700, fontSize: 16, color: TONS_STATUT.succes.couleur, marginTop: 3 }}>
+                        {displayTTC.toFixed(2)} <span style={{ fontSize: 13, color: TONS_STATUT.succes.couleur }}>MAD</span>
                       </div>
                     </div>
                   </div>
                 )}
                 <div style={{
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  padding: '10px 14px', background: '#f8fafc',
-                  borderRadius: tvaActive ? '0 0 8px 8px' : 8,
-                  border: tvaActive ? '1px solid #e2e8f0' : 'none',
+                  padding: '10px 14px', background: '#f7f8fa',
+                  borderRadius: tvaActive ? '0 0 12px 12px' : 12,
+                  border: tvaActive ? `1px solid ${COULEURS.ligneDouce}` : 'none',
                 }}>
                   <Tooltip title={toggleTooltip}>
                     <Button
                       size="small"
                       type={tvaActive ? 'primary' : 'default'}
-                      style={tvaActive ? { background: originalTvaIncluse ? '#16a34a' : '#b45309', borderColor: originalTvaIncluse ? '#16a34a' : '#b45309' } : {}}
+                      style={tvaActive ? { background: originalTvaIncluse ? TONS_STATUT.succes.couleur : TONS_STATUT.alerte.couleur, borderColor: originalTvaIncluse ? TONS_STATUT.succes.couleur : TONS_STATUT.alerte.couleur } : {}}
                       onClick={() => setTvaActive(v => !v)}
                     >
                       {toggleLabel}
@@ -743,70 +745,55 @@ export default function Achats() {
       >
         {selected && (
           <>
-            {/* En-tête coloré */}
-            <div style={{ background: 'linear-gradient(135deg, #1e293b 0%, #334155 100%)', padding: '24px 24px 20px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div>
-                  <div style={{ color: 'rgba(255,255,255,0.5)', fontSize: 13, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                    Bon de commande
-                  </div>
-                  <div style={{ fontSize: 26, fontWeight: 700, color: '#fff', marginTop: 4, letterSpacing: '-0.5px' }}>
-                    #{String(selected.id).padStart(4, '0')}
-                  </div>
-                  <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{
-                      display: 'inline-block',
-                      padding: '3px 10px',
-                      borderRadius: 20,
-                      fontSize: 13,
-                      fontWeight: 600,
-                      background: selected.statut === 'reçu' ? '#22c55e22' : selected.statut === 'envoyé' ? '#3b82f622' : '#ffffff22',
-                      color: selected.statut === 'reçu' ? '#86efac' : selected.statut === 'envoyé' ? '#93c5fd' : '#cbd5e1',
-                      border: `1px solid ${selected.statut === 'reçu' ? '#22c55e55' : selected.statut === 'envoyé' ? '#3b82f655' : '#ffffff33'}`,
-                    }}>
-                      {statutLabel[selected.statut]}
-                    </span>
-                    {selected.tva_incluse && (
-                      <span style={{
-                        display: 'inline-block', padding: '3px 10px', borderRadius: 20,
-                        fontSize: 13, fontWeight: 600,
-                        background: '#86efac22', color: '#86efac', border: '1px solid #86efac55',
-                      }}>
-                        TVA 20% incluse
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ color: 'rgba(255,255,255,0.5)', fontSize: 13, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Total</div>
-                  <div style={{ fontSize: 24, fontWeight: 700, color: '#fff', marginTop: 4 }}>
-                    {totalBC(selected).toFixed(2)}
-                  </div>
-                  <div style={{ color: 'rgba(255,255,255,0.4)', fontSize: 13 }}>MAD</div>
-                </div>
+            {/* En-tête */}
+            <div style={{ padding: '24px 24px 0' }}>
+              <div style={{ color: COULEURS.texteSecond, fontSize: 15 }}>Bon de commande</div>
+              <h2 style={{ margin: '2px 0 0', fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 28, color: COULEURS.graphite }}>
+                #{String(selected.id).padStart(4, '0')}
+              </h2>
+              <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <StatutPill ton={statutTon[selected.statut]}>{statutLabel[selected.statut]}</StatutPill>
+                {selected.tva_incluse && (
+                  <StatutPill ton="succes">TVA 20% incluse</StatutPill>
+                )}
               </div>
             </div>
 
             {/* Corps */}
             <div style={{ padding: 24 }}>
 
+              {/* Total : encart bleu (style « Reste à payer ») */}
+              <div style={{ background: COULEURS.bleuTeinte, border: `2px solid ${COULEURS.bleuBordure}`, borderRadius: 16, padding: '18px 20px', marginBottom: 20 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ fontWeight: 700 }}>{selected.tva_incluse ? 'Total TTC' : 'Total HT'}</span>
+                  <span style={{ fontFamily: POLICE_TITRE, fontSize: 30, fontWeight: 600, color: COULEURS.bleuActionFonce, whiteSpace: 'nowrap' }}>
+                    {totalBC(selected).toFixed(2)} MAD
+                  </span>
+                </div>
+                {selected.tva_incluse && (
+                  <div style={{ color: COULEURS.texteSecond, fontSize: 15, marginTop: 6 }}>
+                    HT : {(totalBC(selected) / 1.2).toFixed(2)} · TVA : {(totalBC(selected) - totalBC(selected) / 1.2).toFixed(2)}
+                  </div>
+                )}
+              </div>
+
               {/* Actions : l'étape suivante est mise en avant */}
               {(() => {
                 const suivante = actionSuivante(selected)
                 const sup = itemSupprimer(selected)
                 return (
-                  <div style={{ background: '#f8fafc', borderRadius: 10, padding: 14, marginBottom: 20 }}>
+                  <div style={{ marginBottom: 20 }}>
                     {suivante ? (
-                      <div style={{ marginBottom: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <BoutonAction item={suivante} />
-                        <Text type="secondary" style={{ fontSize: 14 }}>
+                      <div style={{ marginBottom: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <Text type="secondary" style={{ fontSize: 15 }}>
                           {selected.statut === 'brouillon'
                             ? 'Une fois le bon transmis au fournisseur'
                             : 'Quand la marchandise est arrivée'}
                         </Text>
+                        <BoutonAction item={suivante} />
                       </div>
                     ) : (
-                      <div style={{ marginBottom: 10, fontSize: 15, color: '#15803d', fontWeight: 600 }}>
+                      <div style={{ marginBottom: 12, fontSize: 16, color: TONS_STATUT.succes.couleur, fontWeight: 700, background: TONS_STATUT.succes.fond, borderRadius: 12, padding: '12px 16px' }}>
                         <CheckCircleOutlined /> Marchandise reçue — stock déjà mis à jour
                       </div>
                     )}
@@ -823,15 +810,15 @@ export default function Achats() {
 
               {/* Infos principales */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
-                <div style={{ background: '#f8fafc', borderRadius: 10, padding: '12px 16px' }}>
-                  <div style={{ color: '#94a3b8', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Fournisseur</div>
-                  <div style={{ fontWeight: 600, color: '#1e293b', marginTop: 6, fontSize: 14 }}>
+                <div style={{ background: '#f7f8fa', border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 12, padding: '12px 16px' }}>
+                  <div style={{ color: COULEURS.texteSecond, fontSize: 15 }}>Fournisseur</div>
+                  <div style={{ fontWeight: 700, color: COULEURS.texte, marginTop: 4, fontSize: 16 }}>
                     {fournisseursById.get(selected.fournisseur_id)?.nom || '—'}
                   </div>
                 </div>
-                <div style={{ background: '#f8fafc', borderRadius: 10, padding: '12px 16px' }}>
-                  <div style={{ color: '#94a3b8', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Date</div>
-                  <div style={{ fontWeight: 600, color: '#1e293b', marginTop: 6, fontSize: 14 }}>
+                <div style={{ background: '#f7f8fa', border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 12, padding: '12px 16px' }}>
+                  <div style={{ color: COULEURS.texteSecond, fontSize: 15 }}>Date</div>
+                  <div style={{ fontWeight: 700, color: COULEURS.texte, marginTop: 4, fontSize: 16 }}>
                     {new Date(selected.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
                   </div>
                 </div>
@@ -839,9 +826,9 @@ export default function Achats() {
 
               {/* Notes */}
               {selected.notes && (
-                <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10, padding: '12px 16px', marginBottom: 20 }}>
-                  <div style={{ color: '#92400e', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>Notes</div>
-                  <div style={{ color: '#78350f', fontSize: 13 }}>{selected.notes}</div>
+                <div style={{ background: TONS_STATUT.alerte.fond, borderRadius: 12, padding: '12px 16px', marginBottom: 20 }}>
+                  <div style={{ color: TONS_STATUT.alerte.couleur, fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Notes</div>
+                  <div style={{ color: COULEURS.texte, fontSize: 16 }}>{selected.notes}</div>
                 </div>
               )}
 
@@ -850,8 +837,7 @@ export default function Achats() {
                 {selected.has_pdf ? (
                   <Space>
                     <Button icon={<FilePdfOutlined />}
-                      onClick={() => downloadPdf(selected)}
-                      style={{ borderColor: '#fecaca', color: '#dc2626', background: '#fff5f5' }}>
+                      onClick={() => downloadPdf(selected)}>
                       Télécharger le PDF joint
                     </Button>
                     <Popconfirm
@@ -864,7 +850,7 @@ export default function Achats() {
                   </Space>
                 ) : (
                   <Upload beforeUpload={(file) => handlePdfUploadDirect(file, selected)} accept=".pdf" maxCount={1} showUploadList={false}>
-                    <Button icon={<UploadOutlined />} type="dashed" style={{ borderColor: '#cbd5e1', color: '#64748b' }}>
+                    <Button icon={<UploadOutlined />} type="dashed" style={{ borderColor: COULEURS.ligne, color: COULEURS.texteSecond }}>
                       Joindre un PDF à ce bon
                     </Button>
                   </Upload>
@@ -873,7 +859,7 @@ export default function Achats() {
 
               {/* Lignes */}
               <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={{ fontWeight: 600, color: '#1e293b', fontSize: 13 }}>
+                <Text style={{ fontFamily: POLICE_TITRE, fontWeight: 600, color: COULEURS.graphite, fontSize: 19 }}>
                   {selected.lignes.length} ligne{selected.lignes.length > 1 ? 's' : ''} de commande
                 </Text>
               </div>
@@ -883,49 +869,34 @@ export default function Achats() {
                   const p = produitsById.get(l.produit_id)
                   const sousTotal = l.quantite * Number(l.prix_unitaire) * (1 - Number(l.remise || 0) / 100)
                   return (
-                    <div key={l.id} style={{ background: '#f8fafc', borderRadius: 10, padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div key={l.id} style={{ background: COULEURS.blanc, border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 12, padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
                       {/* Infos produit */}
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontWeight: 600, color: '#1e293b', fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <div style={{ fontWeight: 700, color: COULEURS.texte, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {p ? p.nom : `Produit #${l.produit_id}`}
                         </div>
-                        <div style={{ color: '#94a3b8', fontSize: 13, marginTop: 2 }}>
+                        <div style={{ color: COULEURS.texteSecond, fontSize: 14, marginTop: 2 }}>
                           {p?.reference && <span style={{ marginRight: 6 }}>{p.reference} ·</span>}
                           {Number(l.prix_unitaire).toFixed(2)} MAD / u.
                           {Number(l.remise || 0) !== 0 && (
-                            <span style={{ marginLeft: 8, fontWeight: 600, color: Number(l.remise) > 0 ? '#f59e0b' : '#3b82f6' }}>
+                            <span style={{ marginLeft: 8, fontWeight: 600, color: Number(l.remise) > 0 ? TONS_STATUT.alerte.couleur : COULEURS.bleuAction }}>
                               {Number(l.remise) > 0 ? `−${Number(l.remise).toFixed(1)}%` : `+${Math.abs(Number(l.remise)).toFixed(1)}%`}
                             </span>
                           )}
                         </div>
                       </div>
                       {/* Badge quantité */}
-                      <div style={{ flexShrink: 0, width: 44, height: 44, borderRadius: 10, background: '#1e293b', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                        <span style={{ color: '#fff', fontWeight: 700, fontSize: 16, lineHeight: 1 }}>{l.quantite}</span>
-                        <span style={{ color: '#94a3b8', fontSize: 9, fontWeight: 500, marginTop: 2 }}>unité{l.quantite > 1 ? 's' : ''}</span>
+                      <div style={{ flexShrink: 0, width: 48, height: 48, borderRadius: 12, background: COULEURS.bleuTeinte, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+                        <span style={{ color: COULEURS.bleuActionFonce, fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 17, lineHeight: 1 }}>{l.quantite}</span>
+                        <span style={{ color: COULEURS.texteSecond, fontSize: 11, fontWeight: 600, marginTop: 2 }}>unité{l.quantite > 1 ? 's' : ''}</span>
                       </div>
                       {/* Sous-total */}
-                      <div style={{ fontWeight: 700, color: '#1e293b', fontSize: 14, whiteSpace: 'nowrap', textAlign: 'right', minWidth: 90 }}>
+                      <div style={{ fontWeight: 700, color: COULEURS.texte, fontSize: 15, whiteSpace: 'nowrap', textAlign: 'right', minWidth: 90 }}>
                         {sousTotal.toFixed(2)} MAD
                       </div>
                     </div>
                   )
                 })}
-              </div>
-
-              {/* Total bas */}
-              <div style={{ background: '#1e293b', borderRadius: 10, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                <div>
-                  <span style={{ color: '#94a3b8', fontWeight: 600, fontSize: 13 }}>
-                    {selected.tva_incluse ? 'Total TTC' : 'Total HT'}
-                  </span>
-                  {selected.tva_incluse && (
-                    <div style={{ color: '#86efac', fontSize: 13, marginTop: 2 }}>
-                      HT : {(totalBC(selected) / 1.2).toFixed(2)} · TVA : {(totalBC(selected) - totalBC(selected) / 1.2).toFixed(2)}
-                    </div>
-                  )}
-                </div>
-                <span style={{ color: '#fff', fontWeight: 700, fontSize: 18 }}>{totalBC(selected).toFixed(2)} MAD</span>
               </div>
 
             </div>

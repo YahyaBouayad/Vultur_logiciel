@@ -2,7 +2,9 @@ import { useMemo } from 'react'
 import { Table, Tag, Typography, Space, Progress, Segmented, Input, Empty } from 'antd'
 import { CheckOutlined, CalendarOutlined, PlusOutlined, PhoneOutlined, FolderOpenOutlined } from '@ant-design/icons'
 import RowActions from '../RowActions'
-import { STATUT_TRAITEMENT, fmt, etatLivraison, dansPeriode, normaliser } from './hulioUtils'
+import { STATUT_TRAITEMENT, fmt, etatLivraison, dansPeriode, normaliser, tonStatut } from './hulioUtils'
+import StatutPill from '../StatutPill'
+import { COULEURS, TONS_STATUT } from '../../theme'
 
 const { Text } = Typography
 
@@ -77,7 +79,7 @@ export default function ListePatients({
               <div key={t.id}>
                 <Text>{t.pathologie || t.produit_nom}</Text>
                 {!p.enCours.length && (
-                  <Tag color={STATUT_TRAITEMENT[t.statut]?.color} style={{ marginLeft: 6 }}>{STATUT_TRAITEMENT[t.statut]?.label}</Tag>
+                  <StatutPill ton={tonStatut(STATUT_TRAITEMENT[t.statut]?.color)} taille="petit" style={{ marginLeft: 6 }}>{STATUT_TRAITEMENT[t.statut]?.label}</StatutPill>
                 )}
               </div>
             ))}
@@ -104,7 +106,7 @@ export default function ListePatients({
           <div>
             <Space size={6} wrap>
               <Text strong>{fmt(l.date_prevue)}</Text>
-              <Tag color={e.color} style={{ fontSize: 14, margin: 0 }}>{e.label}</Tag>
+              <StatutPill ton={tonStatut(e.color)} taille="petit">{e.label}</StatutPill>
             </Space>
             <div>
               <Text type="secondary">
@@ -127,7 +129,7 @@ export default function ListePatients({
       ),
     },
     {
-      title: '', key: 'actions', align: 'right',
+      title: '', key: 'actions', align: 'right', fixed: 'right',
       render: (_, p) => {
         if (!p.traitements.length) {
           return (
@@ -155,7 +157,7 @@ export default function ListePatients({
   ]
 
   return (
-    <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)', marginBottom: 20 }}>
+    <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}`, marginBottom: 20 }}>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
         <Segmented value={vue} onChange={setVue} options={VUES} size="large" />
         {vue === 'a_livrer' && (
@@ -175,7 +177,7 @@ export default function ListePatients({
         />
       </div>
       {vue === 'a_livrer' && (
-        <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
+        <Text type="secondary" style={{ display: 'block', marginBottom: 10, fontSize: 16 }}>
           Les livraisons en retard et les rappels à faire sont toujours affichés. Cliquez sur un patient pour ouvrir sa fiche.
         </Text>
       )}
@@ -188,7 +190,7 @@ export default function ListePatients({
         pagination={{ pageSize: 20, hideOnSinglePage: true }}
         onRow={p => ({
           onClick: () => onOuvrir(p.id),
-          style: { cursor: 'pointer', ...(p.retards > 0 ? { background: '#fef2f2' } : {}) },
+          style: { cursor: 'pointer', ...(p.retards > 0 ? { background: TONS_STATUT.danger.fond } : {}) },
         })}
         locale={{
           emptyText: <Empty description={vue === 'a_livrer' ? 'Aucune livraison à faire sur la période' : 'Aucun patient'} />,

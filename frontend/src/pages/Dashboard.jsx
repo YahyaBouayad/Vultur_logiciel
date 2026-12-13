@@ -1,10 +1,11 @@
-import { Card, Col, Divider, Row, Segmented, Statistic, Typography, Select, Alert, Progress, Tag, Table, Button } from 'antd'
+import { Card, Col, Divider, Row, Segmented, Typography, Select, Progress, Table, Button } from 'antd'
 import {
-  ArrowUpOutlined, ArrowDownOutlined, FileTextOutlined, TeamOutlined, WarningOutlined,
-  PlusOutlined, UserAddOutlined, InboxOutlined, RightOutlined,
-  ExclamationCircleOutlined, AppstoreOutlined, CalendarOutlined, ShoppingCartOutlined,
+  FileTextOutlined, TeamOutlined, WarningOutlined, InboxOutlined,
+  ExclamationCircleOutlined, AppstoreOutlined, ShoppingCartOutlined,
+  CarOutlined, WalletOutlined, SearchOutlined, MedicineBoxOutlined, FileDoneOutlined,
 } from '@ant-design/icons'
 import { useImpayes } from '../context/ImpayesContext'
+import { useAuth } from '../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import {
   ResponsiveContainer, AreaChart, Area,
@@ -13,8 +14,15 @@ import {
 import { useEffect, useState, useMemo } from 'react'
 import api from '../api/axios'
 import usePersistentState from '../hooks/usePersistentState'
+import NomCellule from '../components/NomCellule'
+import StatutPill from '../components/StatutPill'
+import TuileTache from '../components/dashboard/TuileTache'
+import BlocAFaire from '../components/dashboard/BlocAFaire'
+import PanneauMois from '../components/dashboard/PanneauMois'
+import { STATUT_BL } from '../utils/statuts'
+import { COULEURS, POLICE_TITRE, TONS_STATUT } from '../theme'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 const MOIS = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Jun', 'Jul', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc']
 const JOURS_SEMAINE = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
@@ -27,7 +35,16 @@ function getSalutation() {
 
 function getDateLabel() {
   const d = new Date()
-  return `${JOURS_SEMAINE[d.getDay()]} ${d.getDate()} ${MOIS_LONG[d.getMonth()]} ${d.getFullYear()}`
+  const jour = JOURS_SEMAINE[d.getDay()]
+  return `${jour.charAt(0).toUpperCase() + jour.slice(1)} ${d.getDate()} ${MOIS_LONG[d.getMonth()]} ${d.getFullYear()}`
+}
+
+const pluriel = (n, s = 's') => (n > 1 ? s : '')
+const fmtMAD = (v) => `${Number(v || 0).toLocaleString('fr-FR', { maximumFractionDigits: 0 })} MAD`
+
+// Ouvre la recherche globale du bandeau : même effet que Ctrl+K (écouté sur window par RechercheGlobale)
+const ouvrirRecherche = () => {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }))
 }
 
 const SEUIL = 5
@@ -97,6 +114,40 @@ function buildChartData(bons, periode) {
   })
 }
 
+const estCeMois = (dateStr) => {
+  const d = new Date(dateStr)
+  const n = new Date()
+  return d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear()
+}
+
+// Petite carte chiffrée, discrète (bas de page)
+function PetitChiffre({ icone, titre, valeur, detail, onClick }) {
+  return (
+    <button
+      type="button"
+      className="vultur-tuile"
+      onClick={onClick}
+      style={{
+        width: '100%', height: '100%', textAlign: 'left', cursor: 'pointer', font: 'inherit',
+        background: COULEURS.blanc, border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 20,
+        padding: '18px 20px', boxSizing: 'border-box', color: COULEURS.texte,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: COULEURS.texteSecond, fontSize: 15 }}>
+        <span aria-hidden="true" style={{ color: COULEURS.bleu }}>{icone}</span>
+        {titre}
+      </div>
+      <div style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 26, color: COULEURS.graphite, margin: '4px 0 2px' }}>
+        {valeur}
+      </div>
+      <div style={{ color: COULEURS.texteSecond, fontSize: 14 }}>{detail}</div>
+    </button>
+  )
+}
+
+const styleCarte = { borderRadius: 20, border: `1px solid ${COULEURS.ligneDouce}`, background: COULEURS.blanc }
+const styleTitreBloc = { margin: 0, fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 24, color: COULEURS.graphite }
+
 export default function Dashboard() {
   const [chartPeriode, setChartPeriode] = usePersistentState('dashboard:periodeCA', '6m')
   const [blPeriode, setBlPeriode]       = usePersistentState('dashboard:periodeBL', 'mois')
@@ -104,7 +155,9 @@ export default function Dashboard() {
   const [produits, setProduits]         = useState([])
   const [clients, setClients]           = useState([])
   const [factures, setFactures]         = useState([])
+  const [hulio, setHulio]               = useState({ retards: 0, rappels: 0, total: 0 })
   const { impayes } = useImpayes()
+  const { user } = useAuth()
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -121,6 +174,11 @@ export default function Dashboard() {
     api.get('/factures', { params: { limit: 10000 } })
       .then(f => setFactures(f.data.items || []))
       .catch(() => setFactures([]))
+
+    // Même appel que le badge du menu (Layout) : rappels échus + livraisons Hulio en retard
+    api.get('/hulio/alertes')
+      .then(r => setHulio(r.data || { retards: 0, rappels: 0, total: 0 }))
+      .catch(() => {})
   }, [])
 
   // ── CA mois en cours vs mois précédent ──────────────────────────────────
@@ -147,7 +205,17 @@ export default function Dashboard() {
 
   const caVariation = caMonthPrev > 0 ? ((caMonthCurrent - caMonthPrev) / caMonthPrev * 100) : null
 
-  // ── KPI Row 1 ────────────────────────────────────────────────────────────
+  // ── Factures du mois (TTC, montants du serveur) et reste dû sur ces factures ──
+  const factureMoisTTC = useMemo(
+    () => factures.filter(f => f.statut !== 'annulée' && estCeMois(f.date_emission)).reduce((s, f) => s + (f.montant_ttc || 0), 0),
+    [factures],
+  )
+  const resteMoisTTC = useMemo(
+    () => impayes.filter(f => estCeMois(f.date_emission)).reduce((s, f) => s + (f.solde || 0), 0),
+    [impayes],
+  )
+
+  // ── KPI ──────────────────────────────────────────────────────────────────
   // Impayés calculés par le serveur : factures émises avec un reste dû TTC (net des avoirs et paiements)
   const facturesImpayes = impayes
   const sommeImpayes    = useMemo(() => impayes.reduce((s, f) => s + (f.solde || 0), 0), [impayes])
@@ -157,13 +225,13 @@ export default function Dashboard() {
     return ids.size
   }, [bons])
 
-  // ── KPI Row 2 ────────────────────────────────────────────────────────────
   const prodRupture        = useMemo(() => produits.filter(p => p.stock === 0 && !p.alerte_ignoree), [produits])
   const prodAlerte         = useMemo(() => produits.filter(p => p.stock > 0 && p.stock <= SEUIL && !p.alerte_ignoree), [produits])
   const produitsAlerteList = useMemo(() => [...prodRupture, ...prodAlerte], [prodRupture, prodAlerte])
 
   const blEnCours = useMemo(() => bons.filter(b => b.statut === 'brouillon' || b.statut === 'validé').length, [bons])
   const blLivres  = useMemo(() => bons.filter(b => b.statut === 'livré').length, [bons])
+  const blValides = useMemo(() => bons.filter(b => b.statut === 'validé'), [bons])
 
   // ── BL filtrés par période (card statuts + non facturés) ─────────────────
   const bonsFiltresPeriode = useMemo(() => {
@@ -193,10 +261,20 @@ export default function Dashboard() {
     }
   }, [bonsFiltresPeriode])
 
-  const blLivresNonFactures = useMemo(() => {
-    const facturesBLIds = new Set(factures.filter(f => f.statut !== 'annulée').map(f => f.bon_livraison_id))
-    return bonsFiltresPeriode.filter(b => b.statut === 'livré' && !facturesBLIds.has(b.id) && !b.encaisse)
-  }, [bonsFiltresPeriode, factures])
+  // Même règle que « BL non facturés » : livré, sans facture active, non encaissé directement
+  const facturesBLIds = useMemo(
+    () => new Set(factures.filter(f => f.statut !== 'annulée').map(f => f.bon_livraison_id)),
+    [factures],
+  )
+  const blLivresNonFactures = useMemo(
+    () => bonsFiltresPeriode.filter(b => b.statut === 'livré' && !facturesBLIds.has(b.id) && !b.encaisse),
+    [bonsFiltresPeriode, facturesBLIds],
+  )
+  // Pour « À faire aujourd'hui » : la même règle, sans le filtre de période
+  const blAFacturerTous = useMemo(
+    () => bons.filter(b => b.statut === 'livré' && !facturesBLIds.has(b.id) && !b.encaisse),
+    [bons, facturesBLIds],
+  )
 
   const montantNonFacture = useMemo(
     () => blLivresNonFactures.reduce((s, b) => s + totalBL(b), 0),
@@ -210,6 +288,7 @@ export default function Dashboard() {
   )
 
   const chartData = useMemo(() => buildChartData(bons, chartPeriode), [bons, chartPeriode])
+  const barres6m  = useMemo(() => buildChartData(bons, '6m'), [bons])
 
   const chartOptions = [
     { value: '7j',  label: '7 jours' },
@@ -219,405 +298,406 @@ export default function Dashboard() {
     { value: '1an', label: '1 an' },
   ]
 
-  const actionCards = [
-    { icon: <PlusOutlined style={{ fontSize: 22 }} />,     title: 'Nouveau BL',          color: '#3b82f6', bg: '#eff6ff', action: () => navigate('/bons-livraison?nouveau=1') },
-    { icon: <UserAddOutlined style={{ fontSize: 22 }} />,  title: 'Ajouter un client',   color: '#10b981', bg: '#f0fdf4', action: () => navigate('/clients?nouveau=1') },
-    { icon: <InboxOutlined style={{ fontSize: 22 }} />,    title: 'Vérifier le stock',   color: '#f59e0b', bg: '#fffbeb', action: () => navigate('/produits') },
-    { icon: <FileTextOutlined style={{ fontSize: 22 }} />, title: 'Factures impayées',   color: '#8b5cf6', bg: '#f5f3ff', action: () => navigate('/factures?onglet=impayes') },
-  ]
+  const facturesRetard  = useMemo(() => impayes.filter(i => i.niveau === 'retard' || i.niveau === 'critique'), [impayes])
+  const nbAlertesRetard = facturesRetard.length
 
-  const nbAlertesRetard = impayes.filter(i => i.niveau === 'retard' || i.niveau === 'critique').length
+  const nomClient = (id) => clients.find(c => c.id === id)?.nom
+
+  // ── « À faire aujourd'hui » : une ligne par sujet dont le compteur est > 0, par ordre d'importance ──
+  const lignesAFaire = useMemo(() => {
+    const lignes = []
+
+    if (nbAlertesRetard > 0) {
+      const montant = facturesRetard.reduce((s, f) => s + (f.solde || 0), 0)
+      const nbClients = new Set(facturesRetard.map(f => f.client_id)).size
+      lignes.push({
+        cle: 'retard',
+        ton: 'danger',
+        icone: <ExclamationCircleOutlined />,
+        phrase: nbAlertesRetard > 1
+          ? `${nbAlertesRetard} factures sont en retard de paiement`
+          : '1 facture est en retard de paiement',
+        detail: `${fmtMAD(montant)} à encaisser auprès de ${nbClients} client${pluriel(nbClients)}`,
+        bouton: 'Voir les factures',
+        onClick: () => navigate('/factures?onglet=retard'),
+      })
+    }
+
+    if (blValides.length > 0) {
+      const seul = blValides.length === 1 ? blValides[0] : null
+      lignes.push({
+        cle: 'livrer',
+        ton: 'info',
+        icone: <CarOutlined />,
+        phrase: seul
+          ? `Le bon de livraison n° ${seul.id} est prêt à livrer`
+          : `${blValides.length} bons de livraison sont prêts à livrer`,
+        detail: seul
+          ? [clients.find(c => c.id === seul.client_id)?.nom, `${seul.lignes.length} produit${pluriel(seul.lignes.length)}`, fmtMAD(totalBL(seul))].filter(Boolean).join(' · ')
+          : `${fmtMAD(blValides.reduce((s, b) => s + totalBL(b), 0))} au total`,
+        bouton: 'Livrer et facturer',
+        onClick: () => navigate(seul ? `/bons-livraison?ouvrir=${seul.id}` : '/bons-livraison'),
+      })
+    }
+
+    if (blAFacturerTous.length > 0) {
+      const seul = blAFacturerTous.length === 1 ? blAFacturerTous[0] : null
+      lignes.push({
+        cle: 'facturer',
+        ton: 'alerte',
+        icone: <FileDoneOutlined />,
+        phrase: seul
+          ? `Le bon de livraison n° ${seul.id} est livré mais pas encore facturé`
+          : `${blAFacturerTous.length} bons livrés ne sont pas encore facturés`,
+        detail: `${fmtMAD(blAFacturerTous.reduce((s, b) => s + totalBL(b), 0))} à facturer`,
+        bouton: 'Facturer',
+        onClick: () => navigate(seul ? `/bons-livraison?ouvrir=${seul.id}` : '/bons-livraison'),
+      })
+    }
+
+    if (produitsAlerteList.length > 0) {
+      const seul = produitsAlerteList.length === 1 ? produitsAlerteList[0] : null
+      const n = produitsAlerteList.length
+      lignes.push({
+        cle: 'stock',
+        ton: prodRupture.length > 0 ? 'danger' : 'alerte',
+        icone: <InboxOutlined />,
+        phrase: seul
+          ? (seul.stock === 0 ? `${seul.nom} est en rupture de stock` : `${seul.nom} est presque épuisé`)
+          : `${n} produits sont épuisés ou presque`,
+        detail: seul
+          ? (seul.stock === 0 ? 'Plus aucune unité en stock' : `Il reste ${seul.stock} unité${pluriel(seul.stock)}`)
+          : `${prodRupture.length} en rupture · ${prodAlerte.length} avec moins de ${SEUIL + 1} unités`,
+        bouton: seul ? 'Commander' : 'Voir et commander',
+        // Comme avant : commande pré-remplie en un clic pour les 3 premiers produits
+        raccourcis: seul ? [] : produitsAlerteList.slice(0, 3).map(p => ({
+          cle: p.id,
+          libelle: `Commander ${p.nom}`,
+          onClick: () => navigate(urlCommander(p)),
+        })),
+        onClick: () => navigate(seul
+          ? urlCommander(seul)
+          : (prodRupture.length > 0 ? '/produits?filtre=rupture' : '/produits?filtre=faible')),
+      })
+    }
+
+    if (hulio.total > 0) {
+      const morceaux = []
+      if (hulio.retards > 0) morceaux.push(`${hulio.retards} livraison${pluriel(hulio.retards)} en retard`)
+      if (hulio.rappels > 0) morceaux.push(`${hulio.rappels} rappel${pluriel(hulio.rappels)} à faire`)
+      lignes.push({
+        cle: 'hulio',
+        ton: hulio.retards > 0 ? 'danger' : 'info',
+        icone: <MedicineBoxOutlined />,
+        phrase: `Suivi Hulio : ${morceaux.join(' et ')}`,
+        detail: 'Patients Hulio à contacter ou à livrer',
+        bouton: 'Ouvrir le suivi',
+        onClick: () => navigate('/suivi-hulio'),
+      })
+    }
+
+    const nbAutresImpayes = facturesImpayes.length - nbAlertesRetard
+    if (nbAutresImpayes > 0) {
+      const montant = sommeImpayes - facturesRetard.reduce((s, f) => s + (f.solde || 0), 0)
+      lignes.push({
+        cle: 'impayes',
+        ton: 'neutre',
+        icone: <WalletOutlined />,
+        phrase: nbAutresImpayes > 1
+          ? `${nbAutresImpayes} factures restent à encaisser`
+          : '1 facture reste à encaisser',
+        detail: `${fmtMAD(montant)} TTC, pas encore en retard`,
+        bouton: 'Voir les impayés',
+        onClick: () => navigate('/factures?onglet=impayes'),
+      })
+    }
+
+    return lignes
+  }, [nbAlertesRetard, facturesRetard, blValides, blAFacturerTous, produitsAlerteList, prodRupture, prodAlerte, hulio, facturesImpayes, sommeImpayes, clients, navigate])
 
   const colonnesBL = [
     {
       title: 'N°',
       dataIndex: 'id',
-      width: 60,
-      render: v => <Text code>#{v}</Text>,
+      width: 80,
+      render: v => <Text strong>{v}</Text>,
     },
     {
       title: 'Client',
       dataIndex: 'client_id',
-      render: id => { const c = clients.find(c => c.id === id); return c?.nom || '—' },
+      render: id => <NomCellule nom={nomClient(id)} strong={false} />,
     },
     {
       title: 'Date',
       dataIndex: 'date',
-      width: 110,
+      width: 120,
       render: v => new Date(v).toLocaleDateString('fr-FR'),
     },
     {
-      title: 'Total',
+      title: 'Montant',
       key: 'total',
-      width: 140,
-      render: (_, r) => <Text strong>{totalBL(r).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD</Text>,
+      width: 150,
+      align: 'right',
+      render: (_, r) => <span style={{ whiteSpace: 'nowrap' }}>{totalBL(r).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} MAD</span>,
     },
     {
       title: 'Statut',
       dataIndex: 'statut',
-      width: 100,
+      width: 140,
       render: v => {
-        const color = { brouillon: 'default', validé: 'processing', livré: 'success' }
-        const label = { brouillon: 'Brouillon', validé: 'Validé', livré: 'Livré' }
-        return <Tag color={color[v]}>{label[v]}</Tag>
+        const s = STATUT_BL[v]
+        return s ? <StatutPill ton={s.ton} taille="petit">{s.libelle}</StatutPill> : v
       },
     },
     {
-      title: '',
+      title: 'Action',
       key: 'action',
-      width: 90,
+      width: 110,
       render: (_, r) => (
-        <Button
-          size="small"
-          onClick={(e) => { e.stopPropagation(); navigate(`/bons-livraison?ouvrir=${r.id}`) }}
-        >
+        <Button onClick={(e) => { e.stopPropagation(); navigate(`/bons-livraison?ouvrir=${r.id}`) }}>
           Ouvrir
         </Button>
       ),
     },
   ]
 
-  const moisNomCurrent = MOIS_LONG[new Date().getMonth()]
-  const moisNomPrev    = MOIS_LONG[new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).getMonth()]
+  const moisNomPrev = MOIS_LONG[new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).getMonth()]
+  const prenom = (user?.nom || '').trim().split(/\s+/)[0]
+
+  const barreStatut = (libelle, valeur, couleur) => (
+    <div style={{ marginBottom: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+        <Text style={{ fontSize: 15, color: COULEURS.texteSecond }}>{libelle}</Text>
+        <Text style={{ fontSize: 15, fontWeight: 700 }}>{valeur}</Text>
+      </div>
+      <Progress
+        percent={statutsBLPeriode.total ? Math.round(valeur / statutsBLPeriode.total * 100) : 0}
+        showInfo={false}
+        strokeColor={couleur}
+        size="small"
+      />
+    </div>
+  )
 
   return (
-    <div>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
-        <div>
-          <Title level={4} style={{ margin: 0, color: '#1e293b' }}>{getSalutation()} 👋</Title>
-          <Text type="secondary">Vue d'ensemble de votre activité</Text>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '6px 14px' }}>
-          <CalendarOutlined style={{ color: '#64748b', fontSize: 13 }} />
-          <Text style={{ fontSize: 13, color: '#475569', textTransform: 'capitalize' }}>{getDateLabel()}</Text>
-        </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 32 }}>
+      {/* Date + salutation */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <p style={{ margin: 0, color: COULEURS.texteSecond, fontSize: 17 }}>{getDateLabel()}</p>
+        <h1 style={{ margin: 0, fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 38, lineHeight: 1.15, color: COULEURS.graphite }}>
+          {getSalutation()}{prenom ? ` ${prenom}` : ''}, que voulez-vous faire&#160;?
+        </h1>
       </div>
 
-      {nbAlertesRetard > 0 && (
-        <Alert
-          type="error"
-          showIcon
-          title={
-            <span>
-              <strong>{nbAlertesRetard} facture{nbAlertesRetard > 1 ? 's' : ''} en retard de paiement</strong>
-              {' — '}
-              <a onClick={() => navigate('/factures?onglet=retard')} style={{ color: '#dc2626', textDecoration: 'underline', cursor: 'pointer' }}>
-                Voir les factures en retard
-              </a>
-            </span>
-          }
-          style={{ marginBottom: 20, borderRadius: 8 }}
-        />
-      )}
-
-      {/* Actions rapides */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
-        {actionCards.map((card, i) => (
-          <Col xs={24} sm={12} lg={6} key={i}>
-            <Card
-              hoverable
-              onClick={card.action}
-              style={{
-                borderRadius: 10,
-                cursor: 'pointer',
-                background: card.bg,
-                border: `1px solid ${card.color}33`,
-              }}
-              styles={{ body: { padding: '14px 20px' } }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ color: card.color }}>{card.icon}</div>
-                  <Text strong style={{ fontSize: 15, color: '#1e293b' }}>{card.title}</Text>
-                </div>
-                <RightOutlined style={{ color: card.color, fontSize: 13 }} />
-              </div>
-            </Card>
-          </Col>
-        ))}
-      </Row>
-
-      {/* KPI Row 1 */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+      {/* Tâches principales */}
+      <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #10b981' }}>
-            <Statistic
-              title={`CA — ${moisNomCurrent.charAt(0).toUpperCase() + moisNomCurrent.slice(1)}`}
-              value={caMonthCurrent.toFixed(2)}
-              suffix="MAD"
-              styles={{ content: { color: '#10b981', fontWeight: 700 } }}
-            />
-            {caVariation !== null ? (
-              <Text style={{ fontSize: 13, color: caVariation >= 0 ? '#10b981' : '#ef4444' }}>
-                {caVariation >= 0 ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
-                {' '}{Math.abs(caVariation).toFixed(1)}% vs {moisNomPrev}
-              </Text>
-            ) : (
-              <Text type="secondary" style={{ fontSize: 13 }}>Pas de données le mois précédent</Text>
-            )}
-          </Card>
+          <TuileTache
+            sombre
+            icone={<CarOutlined />}
+            titre="Faire une livraison"
+            phrase="Nouveau bon de livraison pour un client"
+            onClick={() => navigate('/bons-livraison?nouveau=1')}
+          />
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <Card
-            style={{ borderRadius: 10, borderTop: '3px solid #ef4444', cursor: 'pointer' }}
+          <TuileTache
+            icone={<WalletOutlined />}
+            titre="Encaisser un paiement"
+            phrase="Un client vient de régler une facture"
             onClick={() => navigate('/factures?onglet=impayes')}
-            hoverable
-          >
-            <Statistic
-              title="Factures impayées"
-              value={facturesImpayes.length}
-              styles={{ content: { color: '#ef4444', fontWeight: 700 } }}
-              prefix={<ExclamationCircleOutlined />}
-            />
-            <Text type="secondary" style={{ fontSize: 13 }}>
-              Solde : <Text strong style={{ color: '#ef4444' }}>{sommeImpayes.toFixed(2)} MAD TTC</Text>
-            </Text>
-          </Card>
+          />
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #3b82f6', cursor: 'pointer' }} hoverable onClick={() => navigate('/clients')}>
-            <Statistic
-              title="Clients actifs"
-              value={clientsActifs}
-              styles={{ content: { color: '#3b82f6', fontWeight: 700 } }}
-              prefix={<TeamOutlined />}
-            />
-            <Text type="secondary" style={{ fontSize: 13 }}>{clients.length} clients au total</Text>
-          </Card>
+          <TuileTache
+            icone={<ShoppingCartOutlined />}
+            titre="Commander du stock"
+            phrase="Préparer une demande d'achat fournisseur"
+            onClick={() => navigate('/demandes-achat?nouveau=1')}
+          />
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #8b5cf6', cursor: 'pointer' }} hoverable onClick={() => navigate('/produits')}>
-            <Statistic
-              title="Produits catalogue"
-              value={produits.length}
-              styles={{ content: { color: '#8b5cf6', fontWeight: 700 } }}
-              prefix={<AppstoreOutlined />}
-            />
-            <Text type="secondary" style={{ fontSize: 13 }}>
-              {prodRupture.length} rupture{prodRupture.length !== 1 ? 's' : ''} · {prodAlerte.length} alerte{prodAlerte.length !== 1 ? 's' : ''}
-            </Text>
-          </Card>
+          <TuileTache
+            icone={<SearchOutlined />}
+            titre="Trouver un document"
+            phrase="Facture, BL, client ou produit"
+            onClick={ouvrirRecherche}
+          />
         </Col>
       </Row>
 
-      {/* KPI Row 2 */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #f59e0b', cursor: 'pointer' }} hoverable onClick={() => navigate('/bons-livraison')}>
-            <Statistic
-              title="BL en cours"
-              value={blEnCours}
-              styles={{ content: { color: '#f59e0b', fontWeight: 700 } }}
-              prefix={<FileTextOutlined />}
-            />
-            <Text type="secondary" style={{ fontSize: 13 }}>{blLivres} BL livré{blLivres !== 1 ? 's' : ''} au total</Text>
-          </Card>
+      {/* À faire + Ce mois-ci */}
+      <Row gutter={[24, 24]} align="stretch">
+        <Col xs={24} lg={15}>
+          <BlocAFaire lignes={lignesAFaire} />
         </Col>
+        <Col xs={24} lg={9}>
+          <PanneauMois
+            ca={caMonthCurrent}
+            variation={caVariation}
+            moisPrecedent={moisNomPrev}
+            factureTTC={factureMoisTTC}
+            resteTTC={resteMoisTTC}
+            barres={barres6m}
+          />
+        </Col>
+      </Row>
 
-        {/* Alertes stock avec mini-liste : chaque produit propose « Commander » */}
-        <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 10, borderTop: `3px solid ${produitsAlerteList.length > 0 ? '#ef4444' : '#10b981'}` }}>
-            <div
-              style={{ cursor: 'pointer' }}
+      {/* Dernières livraisons */}
+      <section style={{ ...styleCarte, padding: '26px 28px 12px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, marginBottom: 14 }}>
+          <h2 style={styleTitreBloc}>Dernières livraisons</h2>
+          <a onClick={() => navigate('/bons-livraison')} style={{ fontWeight: 700, fontSize: 16, color: COULEURS.graphite }}>
+            Voir tous les bons de livraison
+          </a>
+        </div>
+        <Table
+          dataSource={derniersBL}
+          rowKey="id"
+          pagination={false}
+          columns={colonnesBL}
+          scroll={{ x: 680 }}
+          locale={{ emptyText: 'Aucun bon de livraison' }}
+          onRow={(r) => ({ onClick: () => navigate(`/bons-livraison?ouvrir=${r.id}`), style: { cursor: 'pointer' } })}
+        />
+      </section>
+
+      {/* Autres chiffres (version discrète des anciens indicateurs) */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <h2 style={{ ...styleTitreBloc, fontSize: 22 }}>Autres chiffres</h2>
+
+        <Row gutter={[16, 16]}>
+          <Col xs={24} sm={12} lg={6}>
+            <PetitChiffre
+              icone={<ExclamationCircleOutlined />}
+              titre="Factures impayées"
+              valeur={facturesImpayes.length}
+              detail={`Solde : ${sommeImpayes.toFixed(2)} MAD TTC`}
+              onClick={() => navigate('/factures?onglet=impayes')}
+            />
+          </Col>
+          <Col xs={24} sm={12} lg={6}>
+            <PetitChiffre
+              icone={<TeamOutlined />}
+              titre="Clients actifs"
+              valeur={clientsActifs}
+              detail={`${clients.length} clients au total`}
+              onClick={() => navigate('/clients')}
+            />
+          </Col>
+          <Col xs={24} sm={12} lg={6}>
+            <PetitChiffre
+              icone={<AppstoreOutlined />}
+              titre="Produits catalogue"
+              valeur={produits.length}
+              detail={`${prodRupture.length} rupture${prodRupture.length !== 1 ? 's' : ''} · ${prodAlerte.length} stock${prodAlerte.length !== 1 ? 's' : ''} faible${prodAlerte.length !== 1 ? 's' : ''}`}
               onClick={() => navigate(
                 prodRupture.length > 0 ? '/produits?filtre=rupture'
                   : prodAlerte.length > 0 ? '/produits?filtre=faible' : '/produits'
               )}
-            >
-              <Statistic
-                title="Alertes stock"
-                value={produitsAlerteList.length}
-                styles={{ content: { color: produitsAlerteList.length > 0 ? '#ef4444' : '#10b981', fontWeight: 700 } }}
-                prefix={<WarningOutlined />}
-              />
-              <Text type="secondary" style={{ fontSize: 13 }}>
-                {prodRupture.length} rupture{prodRupture.length !== 1 ? 's' : ''} · {prodAlerte.length} stock{prodAlerte.length !== 1 ? 's' : ''} faible{prodAlerte.length !== 1 ? 's' : ''}
-              </Text>
-            </div>
-            {produitsAlerteList.length > 0 && (
-              <div style={{ marginTop: 10, borderTop: '1px solid #f0f0f0', paddingTop: 8 }}>
-                {produitsAlerteList.slice(0, 3).map(p => (
-                  <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <Text style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
-                        {p.nom}
-                      </Text>
-                      {p.stock === 0
-                        ? <Tag color="error" style={{ margin: 0 }}>Rupture</Tag>
-                        : <Tag color="warning" style={{ margin: 0 }}>Reste {p.stock}</Tag>}
-                    </div>
-                    <Button size="small" icon={<ShoppingCartOutlined />} onClick={() => navigate(urlCommander(p))}>
-                      Commander
-                    </Button>
-                  </div>
-                ))}
-                {produitsAlerteList.length > 3 && (
-                  <a
-                    onClick={() => navigate(prodRupture.length > 0 ? '/produits?filtre=rupture' : '/produits?filtre=faible')}
-                    style={{ fontSize: 13, color: '#475569', display: 'block', marginTop: 4 }}
-                  >
-                    +{produitsAlerteList.length - 3} autres →
-                  </a>
-                )}
-              </div>
-            )}
-          </Card>
-        </Col>
-
-        {/* Statuts BL + non facturés avec filtre période */}
-        <Col xs={24} lg={12}>
-          <Card
-            title="Bons de livraison"
-            style={{ borderRadius: 10 }}
-            extra={
-              <Segmented
-                size="small"
-                options={[
-                  { value: 'semaine', label: '7 j' },
-                  { value: 'mois',    label: 'Mois' },
-                  { value: 'tout',    label: 'Tout' },
-                ]}
-                value={blPeriode}
-                onChange={setBlPeriode}
-              />
-            }
-          >
-            <div style={{ marginBottom: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                <Text style={{ fontSize: 13, color: '#64748b' }}>Brouillon</Text>
-                <Text style={{ fontSize: 13, fontWeight: 600 }}>{statutsBLPeriode.brouillon}</Text>
-              </div>
-              <Progress
-                percent={statutsBLPeriode.total ? Math.round(statutsBLPeriode.brouillon / statutsBLPeriode.total * 100) : 0}
-                showInfo={false}
-                strokeColor="#94a3b8"
-                size="small"
-              />
-            </div>
-            <div style={{ marginBottom: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                <Text style={{ fontSize: 13, color: '#3b82f6' }}>Validé</Text>
-                <Text style={{ fontSize: 13, fontWeight: 600 }}>{statutsBLPeriode.valide}</Text>
-              </div>
-              <Progress
-                percent={statutsBLPeriode.total ? Math.round(statutsBLPeriode.valide / statutsBLPeriode.total * 100) : 0}
-                showInfo={false}
-                strokeColor="#3b82f6"
-                size="small"
-              />
-            </div>
-            <div style={{ marginBottom: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                <Text style={{ fontSize: 13, color: '#10b981' }}>Livré</Text>
-                <Text style={{ fontSize: 13, fontWeight: 600 }}>{statutsBLPeriode.livre}</Text>
-              </div>
-              <Progress
-                percent={statutsBLPeriode.total ? Math.round(statutsBLPeriode.livre / statutsBLPeriode.total * 100) : 0}
-                showInfo={false}
-                strokeColor="#10b981"
-                size="small"
-              />
-            </div>
-
-            <Divider style={{ margin: '8px 0' }} />
-
-            {blLivresNonFactures.length === 0 ? (
-              <Text type="secondary" style={{ fontSize: 13 }}>✓ Tous les BL livrés sont facturés</Text>
-            ) : (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={{ fontSize: 13 }}>
-                  <ExclamationCircleOutlined style={{ color: '#f59e0b', marginRight: 5 }} />
-                  <strong>{blLivresNonFactures.length}</strong> BL non facturé{blLivresNonFactures.length > 1 ? 's' : ''}{' '}
-                  <Text type="secondary" style={{ fontSize: 13 }}>
-                    ({montantNonFacture.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} MAD)
-                  </Text>
-                </Text>
-                <Button
-                  size="small"
-                  type="link"
-                  onClick={() => navigate('/bons-livraison')}
-                  style={{ padding: 0, height: 'auto' }}
-                >
-                  Voir →
-                </Button>
-              </div>
-            )}
-          </Card>
-        </Col>
-      </Row>
-
-      {/* CA Evolution */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={24}>
-          <Card
-            title="Évolution du chiffre d'affaires"
-            style={{ borderRadius: 10 }}
-            extra={
-              <Select
-                value={chartPeriode}
-                onChange={setChartPeriode}
-                options={chartOptions}
-                style={{ width: 110 }}
-                size="small"
-              />
-            }
-          >
-            <ResponsiveContainer width="100%" height={260}>
-              <AreaChart data={chartData} margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
-                <defs>
-                  <linearGradient id="caGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#3b82f6" stopOpacity={0.18} />
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 13 }}
-                  interval={chartPeriode === '30j' ? 4 : 'preserveStartEnd'}
-                />
-                <YAxis
-                  tick={{ fontSize: 13 }}
-                  tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}
-                />
-                <Tooltip formatter={(v) => [`${Number(v).toFixed(2)} MAD`, 'CA']} />
-                <Area
-                  type="monotone"
-                  dataKey="CA"
-                  stroke="#3b82f6"
-                  strokeWidth={2}
-                  fill="url(#caGrad)"
-                  dot={chartPeriode === '7j' ? { r: 4 } : false}
-                  activeDot={{ r: 5 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </Card>
-        </Col>
-      </Row>
-
-      {/* Derniers BL */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={24}>
-          <Card
-            title="Derniers bons de livraison"
-            style={{ borderRadius: 10 }}
-            extra={<a onClick={() => navigate('/bons-livraison')} style={{ fontSize: 14 }}>Voir tout</a>}
-          >
-            <Table
-              size="small"
-              dataSource={derniersBL}
-              rowKey="id"
-              pagination={false}
-              columns={colonnesBL}
-              locale={{ emptyText: 'Aucun bon de livraison' }}
-              onRow={(r) => ({ onClick: () => navigate(`/bons-livraison?ouvrir=${r.id}`), style: { cursor: 'pointer' } })}
             />
-          </Card>
-        </Col>
-      </Row>
+          </Col>
+          <Col xs={24} sm={12} lg={6}>
+            <PetitChiffre
+              icone={<FileTextOutlined />}
+              titre="BL en cours"
+              valeur={blEnCours}
+              detail={`${blLivres} BL livré${blLivres !== 1 ? 's' : ''} au total`}
+              onClick={() => navigate('/bons-livraison')}
+            />
+          </Col>
+        </Row>
 
+        <Row gutter={[16, 16]}>
+          {/* Statuts BL + non facturés avec filtre période */}
+          <Col xs={24} lg={10}>
+            <Card
+              title="Bons de livraison"
+              style={{ ...styleCarte, height: '100%' }}
+              extra={
+                <Segmented
+                  options={[
+                    { value: 'semaine', label: '7 j' },
+                    { value: 'mois',    label: 'Mois' },
+                    { value: 'tout',    label: 'Tout' },
+                  ]}
+                  value={blPeriode}
+                  onChange={setBlPeriode}
+                />
+              }
+            >
+              {barreStatut('Brouillon', statutsBLPeriode.brouillon, '#9aa6b6')}
+              {barreStatut('Validé', statutsBLPeriode.valide, COULEURS.bleu)}
+              {barreStatut('Livré', statutsBLPeriode.livre, TONS_STATUT.succes.couleur)}
+
+              <Divider style={{ margin: '8px 0 12px' }} />
+
+              {blLivresNonFactures.length === 0 ? (
+                <Text type="secondary" style={{ fontSize: 15 }}>✓ Tous les BL livrés sont facturés</Text>
+              ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={{ fontSize: 15 }}>
+                    <WarningOutlined style={{ color: TONS_STATUT.alerte.couleur, marginRight: 6 }} />
+                    <strong>{blLivresNonFactures.length}</strong> BL non facturé{blLivresNonFactures.length > 1 ? 's' : ''}{' '}
+                    <Text type="secondary" style={{ fontSize: 15 }}>
+                      ({montantNonFacture.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} MAD)
+                    </Text>
+                  </Text>
+                  <Button onClick={() => navigate('/bons-livraison')}>Voir les BL</Button>
+                </div>
+              )}
+            </Card>
+          </Col>
+
+          {/* Évolution du CA */}
+          <Col xs={24} lg={14}>
+            <Card
+              title="Évolution du chiffre d'affaires"
+              style={{ ...styleCarte, height: '100%' }}
+              extra={
+                <Select
+                  value={chartPeriode}
+                  onChange={setChartPeriode}
+                  options={chartOptions}
+                  style={{ width: 130 }}
+                  aria-label="Période du graphique"
+                />
+              }
+            >
+              <ResponsiveContainer width="100%" height={240}>
+                <AreaChart data={chartData} margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
+                  <defs>
+                    <linearGradient id="caGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%"  stopColor={COULEURS.bleu} stopOpacity={0.18} />
+                      <stop offset="95%" stopColor={COULEURS.bleu} stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke={COULEURS.ligneDouce} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 13, fill: COULEURS.texteSecond }}
+                    interval={chartPeriode === '30j' ? 4 : 'preserveStartEnd'}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 13, fill: COULEURS.texteSecond }}
+                    tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}
+                  />
+                  <Tooltip formatter={(v) => [`${Number(v).toFixed(2)} MAD`, 'CA']} />
+                  <Area
+                    type="monotone"
+                    dataKey="CA"
+                    stroke={COULEURS.bleu}
+                    strokeWidth={2}
+                    fill="url(#caGrad)"
+                    dot={chartPeriode === '7j' ? { r: 4 } : false}
+                    activeDot={{ r: 5 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </Card>
+          </Col>
+        </Row>
+      </div>
     </div>
   )
 }

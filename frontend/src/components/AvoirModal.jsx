@@ -6,6 +6,7 @@ import { FileProtectOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../api/axios'
 import { useImpayes } from '../context/ImpayesContext'
+import { COULEURS, POLICE_TITRE } from '../theme'
 
 const { Text } = Typography
 
@@ -174,7 +175,7 @@ export default function AvoirModal({ open, facture, onClose, onSaved }) {
       zIndex={1100}
       title={
         <Space>
-          <FileProtectOutlined style={{ color: '#059669' }} />
+          <FileProtectOutlined style={{ color: COULEURS.bleu }} />
           Émettre un avoir{fact ? ` — ${fact.numero}` : ''}
         </Space>
       }
@@ -183,8 +184,8 @@ export default function AvoirModal({ open, facture, onClose, onSaved }) {
       onOk={() => form.submit()}
       okText="Émettre l'avoir"
       cancelText="Annuler"
-      okButtonProps={{ size: 'large', disabled: !peutEmettre, style: peutEmettre ? { background: '#059669', borderColor: '#059669' } : undefined }}
-      cancelButtonProps={{ size: 'large' }}
+      okButtonProps={{ size: 'large', disabled: !peutEmettre, style: { height: 54, paddingInline: 24 } }}
+      cancelButtonProps={{ size: 'large', style: { height: 54 } }}
       confirmLoading={submitting}
       mask={{ closable: !submitting }}
       width={520}
@@ -214,16 +215,16 @@ export default function AvoirModal({ open, facture, onClose, onSaved }) {
       {chargementDetail && <div style={{ textAlign: 'center', padding: 16 }}><Spin /></div>}
 
       {fact && montants && (
-        <div style={{ background: '#f8fafc', borderRadius: 8, padding: '12px 14px', marginBottom: 16 }}>
+        <div style={{ background: COULEURS.bleuTeinte, border: `1px solid ${COULEURS.bleuBordure}`, borderRadius: 16, padding: '14px 18px', marginBottom: 18 }}>
           <Text style={{ fontSize: 15 }}>
             Total facture : <Text strong style={{ fontSize: 15 }}>{fmt(montants.ttc)} MAD TTC</Text>
             {montants.avoirsTTC > 0 && <>{' · '}Avoirs déjà émis : <Text strong style={{ fontSize: 15 }}>{fmt(montants.avoirsTTC)} MAD TTC</Text></>}
             {montants.paye > 0 && <>{' · '}Déjà payé : <Text strong style={{ fontSize: 15 }}>{fmt(montants.paye)} MAD</Text></>}
           </Text>
-          <br />
-          <Text style={{ fontSize: 15 }}>
-            Disponible pour un avoir : <Text strong style={{ color: '#059669', fontSize: 15 }}>{fmt(montants.solde)} MAD TTC</Text>
-          </Text>
+          <div style={{ fontSize: 16, color: COULEURS.texteSecond, marginTop: 8 }}>Disponible pour un avoir</div>
+          <div style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 26, color: COULEURS.graphite, lineHeight: 1.3 }}>
+            {fmt(montants.solde)} MAD TTC
+          </div>
         </div>
       )}
 
@@ -260,10 +261,10 @@ export default function AvoirModal({ open, facture, onClose, onSaved }) {
               const ht  = saisieTTC ? versHT(montant) : montant
               const ttc = saisieTTC ? montant : versTTC(montant)
               return (
-                <Form.Item name="montant" label={saisieTTC ? 'Montant TTC' : 'Montant HT'}
+                <Form.Item name="montant" label={<Text strong style={{ fontSize: 16 }}>{saisieTTC ? 'Montant TTC' : 'Montant HT'}</Text>}
                   extra={`Soit ${ht.toFixed(2)} HT · ${(ttc - ht).toFixed(2)} TVA (${taux}%) · ${ttc.toFixed(2)} TTC — disponible : ${(montants?.solde ?? 0).toFixed(2)} TTC`}
                   rules={[{ required: true, message: 'Montant requis' }, { type: 'number', min: 0.01, message: 'Montant invalide' }]}>
-                  <InputNumber style={{ width: '100%' }} min={0.01} step={0.01} precision={2} suffix="MAD" />
+                  <InputNumber style={{ width: '100%', height: 52, fontSize: 18 }} min={0.01} step={0.01} precision={2} suffix="MAD" />
                 </Form.Item>
               )
             }}

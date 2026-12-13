@@ -17,8 +17,23 @@ import RowActions from '../components/RowActions'
 import PageEnTete from '../components/PageEnTete'
 import useActionUrl, { versEntier } from '../hooks/useActionUrl'
 import usePersistentState from '../hooks/usePersistentState'
+import NomCellule from '../components/NomCellule'
+import StatutPill from '../components/StatutPill'
+import { COULEURS, POLICE_TITRE, TONS_STATUT } from '../theme'
 
 const { Text } = Typography
+
+// Indicateurs : carte blanche, libellé en texte secondaire, valeur en Lexend graphite
+const STYLE_KPI = {
+  title:   { fontSize: 16, color: COULEURS.texteSecond },
+  content: { fontFamily: POLICE_TITRE, fontWeight: 600, color: COULEURS.graphite },
+}
+
+// Pastille de compteur dans les onglets (couleur douce du ton de statut)
+const compteur = (ton) => ({
+  marginLeft: 8, background: TONS_STATUT[ton].fond, color: TONS_STATUT[ton].couleur,
+  borderRadius: 999, fontSize: 14, fontWeight: 700, padding: '2px 9px',
+})
 
 const ONGLETS = ['en_attente', 'soldes', 'partiels', 'payees', 'directs']
 
@@ -39,9 +54,9 @@ function statutPaiement(row) {
 
 function StatutTag({ row }) {
   const s = statutPaiement(row)
-  if (s === 'soldee')  return <Tag color="success" icon={<CheckCircleOutlined />}>Payée</Tag>
-  if (s === 'partiel') return <Tag color="processing">Partiel</Tag>
-  return <Tag color="default">En attente</Tag>
+  if (s === 'soldee')  return <StatutPill ton="succes" taille="petit">Payée</StatutPill>
+  if (s === 'partiel') return <StatutPill ton="partiel" taille="petit">Partiel</StatutPill>
+  return <StatutPill ton="neutre" taille="petit">En attente</StatutPill>
 }
 
 export default function SuiviPaiements() {
@@ -205,7 +220,7 @@ export default function SuiviPaiements() {
     {
       title: 'Client',
       dataIndex: 'client_id',
-      render: id => <Text strong>{nomClient(id)}</Text>,
+      render: id => <NomCellule nom={nomClient(id)} />,
     },
     {
       // Montant dû = TTC − avoirs TTC (paiements et solde sont en TTC)
@@ -225,7 +240,7 @@ export default function SuiviPaiements() {
       width: 140,
       align: 'right',
       render: v => (
-        <Text strong style={{ color: v > 0 ? '#059669' : '#94a3b8' }}>
+        <Text strong style={{ color: v > 0 ? TONS_STATUT.succes.couleur : COULEURS.texteSecond }}>
           {fmt(v)} MAD
         </Text>
       ),
@@ -236,7 +251,7 @@ export default function SuiviPaiements() {
       width: 140,
       align: 'right',
       render: v => (
-        <Text strong style={{ color: v > 0.01 ? '#ef4444' : '#10b981' }}>
+        <Text strong style={{ color: v > 0.01 ? TONS_STATUT.danger.couleur : TONS_STATUT.succes.couleur }}>
           {fmt(v)} MAD
         </Text>
       ),
@@ -252,7 +267,7 @@ export default function SuiviPaiements() {
             <Progress
               percent={pct}
               size="small"
-              strokeColor={pct >= 100 ? '#10b981' : pct > 0 ? '#3b82f6' : '#e2e8f0'}
+              strokeColor={pct >= 100 ? TONS_STATUT.succes.couleur : pct > 0 ? COULEURS.bleu : COULEURS.ligneDouce}
               showInfo={false}
               style={{ marginBottom: 0 }}
             />
@@ -298,7 +313,7 @@ export default function SuiviPaiements() {
         columns={[
           { title: 'Date', dataIndex: 'date', width: 120, render: v => new Date(v).toLocaleDateString('fr-FR') },
           { title: 'Mode', dataIndex: 'mode', width: 160, render: v => <Tag color={MODE_COLOR[v] || 'default'}>{v}</Tag> },
-          { title: 'Montant', dataIndex: 'montant', width: 140, align: 'right', render: v => <Text strong style={{ color: '#059669' }}>{fmt(v)} MAD</Text> },
+          { title: 'Montant', dataIndex: 'montant', width: 140, align: 'right', render: v => <Text strong style={{ color: TONS_STATUT.succes.couleur }}>{fmt(v)} MAD</Text> },
           { title: 'Note', dataIndex: 'notes', render: v => v || <Text type="secondary">—</Text> },
           {
             title: '',
@@ -333,7 +348,7 @@ export default function SuiviPaiements() {
     {
       title: 'Client',
       dataIndex: 'client_id',
-      render: id => <Text strong>{nomClient(id)}</Text>,
+      render: id => <NomCellule nom={nomClient(id)} />,
     },
     {
       title: 'Date livraison',
@@ -346,7 +361,7 @@ export default function SuiviPaiements() {
       key: 'montant',
       width: 150,
       align: 'right',
-      render: (_, r) => <Text strong style={{ color: '#f59e0b' }}>{fmt(totalBL(r))} MAD</Text>,
+      render: (_, r) => <Text strong style={{ color: TONS_STATUT.alerte.couleur }}>{fmt(totalBL(r))} MAD</Text>,
     },
     {
       // Facturer / régler se font depuis le BL (une seule page pour ces actions)
@@ -372,7 +387,7 @@ export default function SuiviPaiements() {
     {
       title: 'Client',
       dataIndex: 'client_id',
-      render: id => <Text strong>{nomClient(id)}</Text>,
+      render: id => <NomCellule nom={nomClient(id)} />,
     },
     {
       title: 'Date règlement',
@@ -391,13 +406,13 @@ export default function SuiviPaiements() {
       dataIndex: 'montant',
       width: 140,
       align: 'right',
-      render: v => <Text strong style={{ color: '#059669' }}>{fmt(v)} MAD</Text>,
+      render: v => <Text strong style={{ color: TONS_STATUT.succes.couleur }}>{fmt(v)} MAD</Text>,
     },
     {
       title: 'Statut',
       key: 'statut',
       width: 160,
-      render: () => <Tag color="success" icon={<CheckCircleOutlined />}>Réglé (sans facture)</Tag>,
+      render: () => <StatutPill ton="succes" taille="petit">Réglé (sans facture)</StatutPill>,
     },
     {
       title: 'Actions',
@@ -420,7 +435,7 @@ export default function SuiviPaiements() {
           <ClockCircleOutlined style={{ marginRight: 5 }} />
           BL non réglés
           {blsEnAttenteFiltres.length > 0 && (
-            <span style={{ marginLeft: 6, background: '#f59e0b', color: '#fff', borderRadius: 10, fontSize: 12, fontWeight: 700, padding: '1px 7px' }}>
+            <span style={compteur('alerte')}>
               {blsEnAttenteFiltres.length}
             </span>
           )}
@@ -432,9 +447,9 @@ export default function SuiviPaiements() {
       label: (
         <span>
           <ExclamationCircleOutlined style={{ marginRight: 5 }} />
-          Soldes Restants
+          Soldes restants
           {soldesRestants.length > 0 && (
-            <span style={{ marginLeft: 6, background: '#ef4444', color: '#fff', borderRadius: 10, fontSize: 12, fontWeight: 700, padding: '1px 7px' }}>
+            <span style={compteur('danger')}>
               {soldesRestants.length}
             </span>
           )}
@@ -446,9 +461,9 @@ export default function SuiviPaiements() {
       label: (
         <span>
           <PieChartOutlined style={{ marginRight: 5 }} />
-          Paiements Partiels
+          Paiements partiels
           {paiementsPartiels.length > 0 && (
-            <span style={{ marginLeft: 6, background: '#3b82f6', color: '#fff', borderRadius: 10, fontSize: 12, fontWeight: 700, padding: '1px 7px' }}>
+            <span style={compteur('partiel')}>
               {paiementsPartiels.length}
             </span>
           )}
@@ -460,9 +475,9 @@ export default function SuiviPaiements() {
       label: (
         <span>
           <CheckCircleOutlined style={{ marginRight: 5 }} />
-          Factures Payées
+          Factures payées
           {facturesPayees.length > 0 && (
-            <span style={{ marginLeft: 6, background: '#10b981', color: '#fff', borderRadius: 10, fontSize: 12, fontWeight: 700, padding: '1px 7px' }}>
+            <span style={compteur('succes')}>
               {facturesPayees.length}
             </span>
           )}
@@ -476,7 +491,7 @@ export default function SuiviPaiements() {
           <WalletOutlined style={{ marginRight: 5 }} />
           Règlements directs
           {encaissesFiltres.length > 0 && (
-            <span style={{ marginLeft: 6, background: '#8b5cf6', color: '#fff', borderRadius: 10, fontSize: 12, fontWeight: 700, padding: '1px 7px' }}>
+            <span style={compteur('neutre')}>
               {encaissesFiltres.length}
             </span>
           )}
@@ -495,62 +510,62 @@ export default function SuiviPaiements() {
       {/* KPIs */}
       <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
         <Col xs={24} sm={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #10b981' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="Total encaissé"
               value={fmt(totalEncaisse)}
               suffix="MAD"
-              valueStyle={{ color: '#10b981', fontWeight: 700 }}
-              prefix={<ArrowUpOutlined />}
+              styles={STYLE_KPI}
+              prefix={<ArrowUpOutlined style={{ color: COULEURS.bleu }} />}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 15 }}>
               {allFacturesPayees.length} facture{allFacturesPayees.length !== 1 ? 's' : ''} soldée{allFacturesPayees.length !== 1 ? 's' : ''}
               {totalEncaisseDirects > 0 && ` · dont ${fmt(totalEncaisseDirects)} MAD direct`}
             </Text>
           </Card>
         </Col>
         <Col xs={24} sm={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #f59e0b' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="BL non réglés"
               value={fmt(totalBLAttente)}
               suffix="MAD"
-              valueStyle={{ color: '#f59e0b', fontWeight: 700 }}
-              prefix={<ClockCircleOutlined />}
+              styles={STYLE_KPI}
+              prefix={<ClockCircleOutlined style={{ color: COULEURS.bleu }} />}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 15 }}>
               {blsEnAttente.length} BL livré{blsEnAttente.length !== 1 ? 's' : ''} sans règlement
             </Text>
           </Card>
         </Col>
         <Col xs={24} sm={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #ef4444' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="Reste à recouvrer"
               value={fmt(resteRecouvrer)}
               suffix="MAD"
-              valueStyle={{ color: '#ef4444', fontWeight: 700 }}
-              prefix={<ExclamationCircleOutlined />}
+              styles={STYLE_KPI}
+              prefix={<ExclamationCircleOutlined style={{ color: COULEURS.bleu }} />}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>{allSoldesRestants.length} facture{allSoldesRestants.length !== 1 ? 's' : ''} en attente</Text>
+            <Text type="secondary" style={{ fontSize: 15 }}>{allSoldesRestants.length} facture{allSoldesRestants.length !== 1 ? 's' : ''} en attente</Text>
           </Card>
         </Col>
         <Col xs={24} sm={6}>
-          <Card style={{ borderRadius: 10, borderTop: '3px solid #3b82f6' }}>
+          <Card style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
               title="Reste sur partiel"
               value={fmt(restePartiel)}
               suffix="MAD"
-              valueStyle={{ color: '#3b82f6', fontWeight: 700 }}
-              prefix={<PieChartOutlined />}
+              styles={STYLE_KPI}
+              prefix={<PieChartOutlined style={{ color: COULEURS.bleu }} />}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>{allPaiementsPartiels.length} paiement{allPaiementsPartiels.length !== 1 ? 's' : ''} partiel{allPaiementsPartiels.length !== 1 ? 's' : ''}</Text>
+            <Text type="secondary" style={{ fontSize: 15 }}>{allPaiementsPartiels.length} paiement{allPaiementsPartiels.length !== 1 ? 's' : ''} partiel{allPaiementsPartiels.length !== 1 ? 's' : ''}</Text>
           </Card>
         </Col>
       </Row>
 
       {/* Filtres + Tableau */}
-      <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
         <Space style={{ marginBottom: 16 }} wrap>
           <Input
             prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}

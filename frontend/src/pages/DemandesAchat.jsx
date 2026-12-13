@@ -1,7 +1,7 @@
 import {
   Table, Button, Input, Space, Typography, Modal, Form,
   Select, InputNumber, Popconfirm, message, Drawer,
-  Divider, Empty, DatePicker, Tabs, Tag, Tooltip,
+  Divider, Empty, DatePicker, Tabs, Tooltip,
 } from 'antd'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
@@ -19,14 +19,17 @@ import RowActions from '../components/RowActions'
 import PageEnTete from '../components/PageEnTete'
 import useActionUrl, { versEntier } from '../hooks/useActionUrl'
 import usePersistentState from '../hooks/usePersistentState'
+import NomCellule from '../components/NomCellule'
+import StatutPill from '../components/StatutPill'
+import { COULEURS, TONS_STATUT, POLICE_TITRE } from '../theme'
 
 const { Text } = Typography
 
-const STATUT_COLOR = {
-  brouillon: 'default',
-  envoyée:   'processing',
-  validée:   'success',
-  annulée:   'error',
+const STATUT_TON = {
+  brouillon: { ton: 'neutre' },
+  envoyée:   { ton: 'info' },
+  validée:   { ton: 'succes' },
+  annulée:   { ton: 'neutre', symbole: '✕' },
 }
 const STATUT_LABEL = {
   brouillon: 'Brouillon',
@@ -59,7 +62,8 @@ function BoutonAction({ item }) {
       danger={item.danger}
       icon={item.icon}
       onClick={item.confirm ? undefined : item.onClick}
-      style={item.primary ? { minWidth: 200 } : undefined}
+      block={item.primary}
+      style={item.primary ? { height: 56, fontSize: 19 } : undefined}
     >
       {item.label}
     </Button>
@@ -435,12 +439,12 @@ export default function DemandesAchat() {
     {
       title: 'N°',
       dataIndex: 'numero',
-      render: v => <Text strong style={{ color: '#1d4ed8' }}>{v}</Text>,
+      render: v => <Text strong style={{ color: COULEURS.bleuAction }}>{v}</Text>,
     },
     {
       title: 'Fournisseur',
       dataIndex: 'fournisseur_nom',
-      render: v => <Text strong>{v}</Text>,
+      render: v => <NomCellule nom={v} />,
     },
     {
       title: 'Date',
@@ -450,7 +454,7 @@ export default function DemandesAchat() {
     {
       title: 'Statut',
       dataIndex: 'statut',
-      render: v => <Tag color={STATUT_COLOR[v]} style={{ fontSize: 14 }}>{STATUT_LABEL[v] || v}</Tag>,
+      render: v => <StatutPill ton={STATUT_TON[v]?.ton} symbole={STATUT_TON[v]?.symbole} taille="petit">{STATUT_LABEL[v] || v}</StatutPill>,
     },
     {
       title: 'Articles',
@@ -458,7 +462,7 @@ export default function DemandesAchat() {
     },
     {
       title: 'Total estimé',
-      render: (_, r) => <Text strong style={{ color: '#1e293b' }}>{fmt(totalDA(r), devise)}</Text>,
+      render: (_, r) => <Text strong style={{ color: COULEURS.texte }}>{fmt(totalDA(r), devise)}</Text>,
     },
     {
       title: 'Actions',
@@ -486,7 +490,7 @@ export default function DemandesAchat() {
           Demandes en cours
           {actives.length > 0 && (
             <span style={{
-              background: '#3b82f6', color: '#fff', borderRadius: 10,
+              background: COULEURS.bleu, color: COULEURS.blanc, borderRadius: 10,
               fontSize: 13, fontWeight: 700, padding: '1px 8px', marginLeft: 6,
             }}>{actives.length}</span>
           )}
@@ -538,7 +542,6 @@ export default function DemandesAchat() {
         sousTitre="Créez vos demandes, envoyez-les aux fournisseurs et validez-les en bons de commande"
         actions={
           <Button type="primary" size="large" icon={<PlusOutlined />}
-            style={{ background: '#1e293b', borderColor: '#1e293b' }}
             onClick={() => openCreate()}>
             Nouvelle demande
           </Button>
@@ -548,7 +551,7 @@ export default function DemandesAchat() {
       {/* ── Barre de recherche ── */}
       <div style={{ marginBottom: 16 }}>
         <Input
-          prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+          prefix={<SearchOutlined style={{ color: COULEURS.texteSecond }} />}
           placeholder="Rechercher par numéro ou fournisseur…"
           value={search}
           onChange={e => setSearch(e.target.value)}
@@ -562,7 +565,7 @@ export default function DemandesAchat() {
         activeKey={activeTab}
         onChange={setActiveTab}
         items={tabItems}
-        style={{ background: '#fff', borderRadius: 10, padding: '12px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}
+        style={{ background: COULEURS.blanc, borderRadius: 20, padding: '12px 20px', border: `1px solid ${COULEURS.ligneDouce}` }}
       />
 
       {/* ── Modal Création / Édition ── */}
@@ -642,34 +645,34 @@ export default function DemandesAchat() {
           {tvaActive && (
             <div style={{
               display: 'grid', gridTemplateColumns: '1fr 1fr 1fr',
-              gap: 1, marginBottom: 1, borderRadius: '8px 8px 0 0', overflow: 'hidden',
-              border: '1px solid #e2e8f0', borderBottom: 'none',
+              gap: 1, marginBottom: 1, borderRadius: '12px 12px 0 0', overflow: 'hidden',
+              border: `1px solid ${COULEURS.ligneDouce}`, borderBottom: 'none',
             }}>
-              <div style={{ background: '#f8fafc', padding: '10px 14px', textAlign: 'center' }}>
-                <div style={{ color: '#94a3b8', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total HT</div>
-                <div style={{ fontWeight: 700, fontSize: 14, color: '#1e293b', marginTop: 3 }}>{fmt(totalLignes, devise)}</div>
+              <div style={{ background: '#f7f8fa', padding: '10px 14px', textAlign: 'center' }}>
+                <div style={{ color: COULEURS.texteSecond, fontSize: 14, fontWeight: 700 }}>Total HT</div>
+                <div style={{ fontWeight: 700, fontSize: 16, color: COULEURS.graphite, marginTop: 3 }}>{fmt(totalLignes, devise)}</div>
               </div>
-              <div style={{ background: '#fffbeb', padding: '10px 14px', textAlign: 'center', borderLeft: '1px solid #e2e8f0', borderRight: '1px solid #e2e8f0' }}>
-                <div style={{ color: '#b45309', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>TVA 20%</div>
-                <div style={{ fontWeight: 700, fontSize: 14, color: '#92400e', marginTop: 3 }}>{fmt(totalLignes * 0.2, devise)}</div>
+              <div style={{ background: TONS_STATUT.alerte.fond, padding: '10px 14px', textAlign: 'center', borderLeft: `1px solid ${COULEURS.ligneDouce}`, borderRight: `1px solid ${COULEURS.ligneDouce}` }}>
+                <div style={{ color: TONS_STATUT.alerte.couleur, fontSize: 14, fontWeight: 700 }}>TVA 20%</div>
+                <div style={{ fontWeight: 700, fontSize: 16, color: TONS_STATUT.alerte.couleur, marginTop: 3 }}>{fmt(totalLignes * 0.2, devise)}</div>
               </div>
-              <div style={{ background: '#f0fdf4', padding: '10px 14px', textAlign: 'center' }}>
-                <div style={{ color: '#166534', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total TTC</div>
-                <div style={{ fontWeight: 700, fontSize: 14, color: '#15803d', marginTop: 3 }}>{fmt(totalLignes * 1.2, devise)}</div>
+              <div style={{ background: TONS_STATUT.succes.fond, padding: '10px 14px', textAlign: 'center' }}>
+                <div style={{ color: TONS_STATUT.succes.couleur, fontSize: 14, fontWeight: 700 }}>Total TTC</div>
+                <div style={{ fontWeight: 700, fontSize: 16, color: TONS_STATUT.succes.couleur, marginTop: 3 }}>{fmt(totalLignes * 1.2, devise)}</div>
               </div>
             </div>
           )}
           <div style={{
             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-            padding: '10px 14px', background: '#f8fafc',
-            borderRadius: tvaActive ? '0 0 8px 8px' : 8,
-            border: tvaActive ? '1px solid #e2e8f0' : 'none',
+            padding: '10px 14px', background: '#f7f8fa',
+            borderRadius: tvaActive ? '0 0 12px 12px' : 12,
+            border: tvaActive ? `1px solid ${COULEURS.ligneDouce}` : 'none',
           }}>
             <Tooltip title="Estimation informative — les prix de la demande ne sont pas modifiés. La TVA sera appliquée si activée lors de la validation en Bon de commande.">
               <Button
                 size="small"
                 type={tvaActive ? 'primary' : 'default'}
-                style={tvaActive ? { background: '#b45309', borderColor: '#b45309' } : {}}
+                style={tvaActive ? { background: TONS_STATUT.alerte.couleur, borderColor: TONS_STATUT.alerte.couleur } : {}}
                 onClick={() => setTvaActive(v => !v)}
               >
                 TVA 20% {tvaActive ? '(estimation)' : ''}
@@ -691,7 +694,6 @@ export default function DemandesAchat() {
         onOk={() => validerForm.submit()}
         confirmLoading={validerLoading}
         okText="Valider et créer le BC"
-        okButtonProps={{ style: { background: '#16a34a', borderColor: '#16a34a' } }}
         width={720}
         destroyOnHidden
       >
@@ -738,34 +740,34 @@ export default function DemandesAchat() {
           {tvaValiderActive && (
             <div style={{
               display: 'grid', gridTemplateColumns: '1fr 1fr 1fr',
-              gap: 1, marginBottom: 1, borderRadius: '8px 8px 0 0', overflow: 'hidden',
-              border: '1px solid #e2e8f0', borderBottom: 'none',
+              gap: 1, marginBottom: 1, borderRadius: '12px 12px 0 0', overflow: 'hidden',
+              border: `1px solid ${COULEURS.ligneDouce}`, borderBottom: 'none',
             }}>
-              <div style={{ background: '#f8fafc', padding: '10px 14px', textAlign: 'center' }}>
-                <div style={{ color: '#94a3b8', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total HT</div>
-                <div style={{ fontWeight: 700, fontSize: 14, color: '#1e293b', marginTop: 3 }}>{fmt(totalValider, devise)}</div>
+              <div style={{ background: '#f7f8fa', padding: '10px 14px', textAlign: 'center' }}>
+                <div style={{ color: COULEURS.texteSecond, fontSize: 14, fontWeight: 700 }}>Total HT</div>
+                <div style={{ fontWeight: 700, fontSize: 16, color: COULEURS.graphite, marginTop: 3 }}>{fmt(totalValider, devise)}</div>
               </div>
-              <div style={{ background: '#fffbeb', padding: '10px 14px', textAlign: 'center', borderLeft: '1px solid #e2e8f0', borderRight: '1px solid #e2e8f0' }}>
-                <div style={{ color: '#b45309', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>TVA 20%</div>
-                <div style={{ fontWeight: 700, fontSize: 14, color: '#92400e', marginTop: 3 }}>{fmt(totalValider * 0.2, devise)}</div>
+              <div style={{ background: TONS_STATUT.alerte.fond, padding: '10px 14px', textAlign: 'center', borderLeft: `1px solid ${COULEURS.ligneDouce}`, borderRight: `1px solid ${COULEURS.ligneDouce}` }}>
+                <div style={{ color: TONS_STATUT.alerte.couleur, fontSize: 14, fontWeight: 700 }}>TVA 20%</div>
+                <div style={{ fontWeight: 700, fontSize: 16, color: TONS_STATUT.alerte.couleur, marginTop: 3 }}>{fmt(totalValider * 0.2, devise)}</div>
               </div>
-              <div style={{ background: '#f0fdf4', padding: '10px 14px', textAlign: 'center' }}>
-                <div style={{ color: '#166534', fontSize: 13, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total TTC</div>
-                <div style={{ fontWeight: 700, fontSize: 14, color: '#15803d', marginTop: 3 }}>{fmt(totalValider * 1.2, devise)}</div>
+              <div style={{ background: TONS_STATUT.succes.fond, padding: '10px 14px', textAlign: 'center' }}>
+                <div style={{ color: TONS_STATUT.succes.couleur, fontSize: 14, fontWeight: 700 }}>Total TTC</div>
+                <div style={{ fontWeight: 700, fontSize: 16, color: TONS_STATUT.succes.couleur, marginTop: 3 }}>{fmt(totalValider * 1.2, devise)}</div>
               </div>
             </div>
           )}
           <div style={{
             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-            padding: '10px 14px', background: '#f8fafc',
-            borderRadius: tvaValiderActive ? '0 0 8px 8px' : 8,
-            border: tvaValiderActive ? '1px solid #e2e8f0' : 'none',
+            padding: '10px 14px', background: '#f7f8fa',
+            borderRadius: tvaValiderActive ? '0 0 12px 12px' : 12,
+            border: tvaValiderActive ? `1px solid ${COULEURS.ligneDouce}` : 'none',
           }}>
             <Tooltip title={tvaValiderActive ? "Désactiver l'affichage TVA" : 'Afficher le détail HT / TVA 20% / TTC'}>
               <Button
                 size="small"
                 type={tvaValiderActive ? 'primary' : 'default'}
-                style={tvaValiderActive ? { background: '#b45309', borderColor: '#b45309' } : {}}
+                style={tvaValiderActive ? { background: TONS_STATUT.alerte.couleur, borderColor: TONS_STATUT.alerte.couleur } : {}}
                 onClick={() => setTvaValiderActive(v => !v)}
               >
                 TVA 20%
@@ -790,21 +792,21 @@ export default function DemandesAchat() {
           return (
             <>
               <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <Tag color={STATUT_COLOR[selected.statut]} style={{ fontSize: 14, padding: '2px 10px' }}>
+                <StatutPill ton={STATUT_TON[selected.statut]?.ton} symbole={STATUT_TON[selected.statut]?.symbole}>
                   {STATUT_LABEL[selected.statut]}
-                </Tag>
+                </StatutPill>
                 {selected.statut === 'brouillon' && (
-                  <Text type="secondary" style={{ fontSize: 14 }}>Étape suivante : l'envoyer au fournisseur</Text>
+                  <Text type="secondary" style={{ fontSize: 15 }}>Étape suivante : l'envoyer au fournisseur</Text>
                 )}
                 {selected.statut === 'envoyée' && (
-                  <Text type="secondary" style={{ fontSize: 14 }}>Étape suivante : la valider en bon de commande</Text>
+                  <Text type="secondary" style={{ fontSize: 15 }}>Étape suivante : la valider en bon de commande</Text>
                 )}
               </div>
 
               {/* Actions */}
-              <div style={{ background: '#f8fafc', borderRadius: 10, padding: 14, marginBottom: 20 }}>
+              <div style={{ marginBottom: 20 }}>
                 {principale && (
-                  <div style={{ marginBottom: autres.length ? 10 : 0 }}>
+                  <div style={{ marginBottom: autres.length ? 12 : 0 }}>
                     <BoutonAction item={principale} />
                   </div>
                 )}
@@ -822,7 +824,7 @@ export default function DemandesAchat() {
               {(selected.lignes || []).map((l, i) => (
                 <div key={i} style={{
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  padding: '8px 0', borderBottom: '1px solid #f0f0f0',
+                  padding: '10px 0', borderBottom: `1px solid ${COULEURS.ligneDouce}`,
                 }}>
                   <div>
                     <Text strong>{l.produit_nom}</Text>
@@ -841,10 +843,11 @@ export default function DemandesAchat() {
                   </div>
                 </div>
               ))}
-              <div style={{ marginTop: 16, textAlign: 'right' }}>
-                <Text strong style={{ fontSize: 17 }}>
-                  Total : {fmt(totalDA(selected), devise)}
-                </Text>
+              <div style={{ marginTop: 20, background: COULEURS.bleuTeinte, border: `2px solid ${COULEURS.bleuBordure}`, borderRadius: 16, padding: '18px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 700 }}>Total</span>
+                <span style={{ fontFamily: POLICE_TITRE, fontSize: 30, fontWeight: 600, color: COULEURS.bleuActionFonce, whiteSpace: 'nowrap' }}>
+                  {fmt(totalDA(selected), devise)}
+                </span>
               </div>
             </>
           )

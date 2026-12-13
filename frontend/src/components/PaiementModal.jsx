@@ -4,6 +4,7 @@ import { CreditCardOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../api/axios'
 import { useImpayes } from '../context/ImpayesContext'
+import { COULEURS, POLICE_TITRE } from '../theme'
 
 const { Text } = Typography
 
@@ -117,7 +118,7 @@ export default function PaiementModal({ open, facture, onClose, onSaved }) {
       zIndex={1100}
       title={
         <Space>
-          <CreditCardOutlined style={{ color: '#059669' }} />
+          <CreditCardOutlined style={{ color: COULEURS.bleu }} />
           Enregistrer un paiement{numero ? ` — ${numero}` : ''}
         </Space>
       }
@@ -126,8 +127,8 @@ export default function PaiementModal({ open, facture, onClose, onSaved }) {
       onOk={() => form.submit()}
       okText="Enregistrer le paiement"
       cancelText="Annuler"
-      okButtonProps={{ size: 'large', disabled: !montants, style: { background: '#059669', borderColor: '#059669' } }}
-      cancelButtonProps={{ size: 'large' }}
+      okButtonProps={{ size: 'large', disabled: !montants, style: { height: 54, paddingInline: 24 } }}
+      cancelButtonProps={{ size: 'large', style: { height: 54 } }}
       confirmLoading={submitting}
       mask={{ closable: !submitting }}
       width={480}
@@ -135,13 +136,16 @@ export default function PaiementModal({ open, facture, onClose, onSaved }) {
     >
       {chargement && <div style={{ textAlign: 'center', padding: 16 }}><Spin /></div>}
       {montants && (
-        <div style={{ background: '#f8fafc', borderRadius: 8, padding: '12px 14px', marginBottom: 16 }}>
-          <Text style={{ fontSize: 15 }}>
-            Reste à payer : <Text strong style={{ color: '#dc2626', fontSize: 15 }}>{fmt(montants.solde)} MAD TTC</Text>
-            {montants.montant_ttc != null && (
-              <>{' · '}Total : <Text strong style={{ fontSize: 15 }}>{fmt(montants.montant_ttc)} MAD TTC</Text></>
-            )}
-          </Text>
+        <div style={{ background: COULEURS.bleuTeinte, border: `1px solid ${COULEURS.bleuBordure}`, borderRadius: 16, padding: '14px 18px', marginBottom: 18 }}>
+          <div style={{ fontSize: 16, color: COULEURS.texteSecond }}>Reste à payer</div>
+          <div style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 26, color: COULEURS.graphite, lineHeight: 1.3 }}>
+            {fmt(montants.solde)} MAD TTC
+          </div>
+          {montants.montant_ttc != null && (
+            <div style={{ fontSize: 15, color: COULEURS.texteSecond, marginTop: 2 }}>
+              Total de la facture : <Text strong style={{ fontSize: 15 }}>{fmt(montants.montant_ttc)} MAD TTC</Text>
+            </div>
+          )}
         </div>
       )}
       <Form form={form} layout="vertical" onFinish={submit} size="large">
@@ -158,13 +162,13 @@ export default function PaiementModal({ open, facture, onClose, onSaved }) {
             return (
               <Form.Item
                 name="montant"
-                label="Montant reçu (TTC)"
+                label={<Text strong style={{ fontSize: 16 }}>Montant reçu (TTC)</Text>}
                 rules={[{ required: true, message: 'Montant requis' }, { type: 'number', min: 0.01, message: 'Montant invalide' }]}
                 extra={depasse
                   ? <Text type="danger">Ce montant dépasse le reste à payer ({fmt(montants.solde)} MAD) : il sera refusé.</Text>
                   : 'Prérempli avec le reste à payer. Modifiez-le pour un paiement partiel.'}
               >
-                <InputNumber style={{ width: '100%' }} min={0.01} step={0.01} precision={2} suffix="MAD" />
+                <InputNumber style={{ width: '100%', height: 52, fontSize: 18 }} min={0.01} step={0.01} precision={2} suffix="MAD" />
               </Form.Item>
             )
           }}

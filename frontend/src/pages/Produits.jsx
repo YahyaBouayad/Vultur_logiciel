@@ -21,10 +21,17 @@ import RowActions from '../components/RowActions'
 import PageEnTete from '../components/PageEnTete'
 import useActionUrl from '../hooks/useActionUrl'
 import usePersistentState from '../hooks/usePersistentState'
+import { COULEURS, POLICE_TITRE, TONS_STATUT } from '../theme'
 import { MOTIFS_STOCK, motifLabel, etatStockCsv, telechargerCsv, telechargerBlob, fmtDateHeure } from '../utils/stock'
 
 const { Text } = Typography
 const { Option } = Select
+
+// Indicateurs : carte blanche, libellé en texte secondaire, valeur en Lexend graphite
+const STYLE_KPI = {
+  title:   { fontSize: 16, color: COULEURS.texteSecond },
+  content: { fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 26, color: COULEURS.graphite },
+}
 
 const SEUIL = 5
 const UNITES = ['unité', 'kg', 'g', 'L', 'mL']
@@ -424,7 +431,7 @@ export default function Produits() {
 
   const carteFiltre = (valeur) => ({
     cursor: 'pointer',
-    outline: filtreActif === valeur ? '2px solid #1e293b' : 'none',
+    outline: filtreActif === valeur ? `2px solid ${COULEURS.bleu}` : 'none',
   })
 
   return (
@@ -435,8 +442,7 @@ export default function Produits() {
           <Button icon={<BarChartOutlined />} onClick={openEtatModal}>
             État du stock
           </Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}
-            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+          <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}>
             Ajouter un produit
           </Button>
         </>}
@@ -445,52 +451,52 @@ export default function Produits() {
       {/* KPIs (cliquables : appliquent le filtre correspondant) */}
       <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
         <Col xs={12} sm={6}>
-          <Card size="small" hoverable onClick={() => setFiltre('all')}
-            style={{ borderRadius: 10, borderTop: '3px solid #3b82f6', ...carteFiltre('all') }}>
+          <Card size="small" hoverable onClick={() => setFiltre('all')} className="vultur-tuile"
+            style={{ borderRadius: 20, height: '100%', ...carteFiltre('all') }}>
             <Statistic
-              title={<span style={{ fontSize: 14 }}>Total produits</span>}
+              title="Total produits"
               value={kpis.total}
-              styles={{ content: { fontSize: 24, fontWeight: 700, color: '#3b82f6' } }}
-              prefix={<AppstoreOutlined />}
+              styles={STYLE_KPI}
+              prefix={<AppstoreOutlined style={{ color: COULEURS.bleu }} />}
             />
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card size="small" hoverable onClick={() => setFiltre('rupture')}
-            style={{ borderRadius: 10, borderTop: `3px solid ${kpis.rupture > 0 ? '#ef4444' : '#e2e8f0'}`, ...carteFiltre('rupture') }}>
+          <Card size="small" hoverable onClick={() => setFiltre('rupture')} className="vultur-tuile"
+            style={{ borderRadius: 20, height: '100%', ...carteFiltre('rupture') }}>
             <Statistic
-              title={<span style={{ fontSize: 14 }}>En rupture</span>}
+              title="En rupture"
               value={kpis.rupture}
-              styles={{ content: { fontSize: 24, fontWeight: 700, color: kpis.rupture > 0 ? '#ef4444' : '#94a3b8' } }}
-              prefix={<ExclamationCircleOutlined />}
+              styles={STYLE_KPI}
+              prefix={<ExclamationCircleOutlined style={{ color: kpis.rupture > 0 ? TONS_STATUT.danger.couleur : COULEURS.texteSecond }} />}
             />
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card size="small" hoverable onClick={() => setFiltre('faible')}
-            style={{ borderRadius: 10, borderTop: `3px solid ${kpis.faible > 0 ? '#f59e0b' : '#e2e8f0'}`, ...carteFiltre('faible') }}>
+          <Card size="small" hoverable onClick={() => setFiltre('faible')} className="vultur-tuile"
+            style={{ borderRadius: 20, height: '100%', ...carteFiltre('faible') }}>
             <Statistic
-              title={<span style={{ fontSize: 14 }}>Stock faible (≤ {SEUIL})</span>}
+              title={<>Stock faible (≤ {SEUIL})</>}
               value={kpis.faible}
-              styles={{ content: { fontSize: 24, fontWeight: 700, color: kpis.faible > 0 ? '#f59e0b' : '#94a3b8' } }}
-              prefix={<WarningOutlined />}
+              styles={STYLE_KPI}
+              prefix={<WarningOutlined style={{ color: kpis.faible > 0 ? TONS_STATUT.alerte.couleur : COULEURS.texteSecond }} />}
             />
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card size="small" style={{ borderRadius: 10, borderTop: '3px solid #8b5cf6' }}>
+          <Card size="small" style={{ borderRadius: 20, height: '100%' }}>
             <Statistic
-              title={<span style={{ fontSize: 14 }}>Valeur stock</span>}
+              title="Valeur stock"
               value={kpis.valeurStock.toFixed(0)}
               suffix="MAD"
-              styles={{ content: { fontSize: 20, fontWeight: 700, color: '#8b5cf6' } }}
-              prefix={<RiseOutlined />}
+              styles={{ ...STYLE_KPI, content: { ...STYLE_KPI.content, fontSize: 22 } }}
+              prefix={<RiseOutlined style={{ color: COULEURS.bleu }} />}
             />
           </Card>
         </Col>
       </Row>
 
-      <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, padding: 20, border: `1px solid ${COULEURS.ligneDouce}` }}>
         {/* Barre recherche + filtres */}
         <div style={{ display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
           <Input
@@ -655,8 +661,7 @@ export default function Produits() {
             Exporter CSV
           </Button>,
           <Button key="pdf" type="primary" icon={<FilePdfOutlined />} loading={etatLoading === 'pdf'}
-            disabled={!!etatLoading && etatLoading !== 'pdf'} onClick={() => exporterEtat('pdf')}
-            style={{ background: '#1e293b', borderColor: '#1e293b' }}>
+            disabled={!!etatLoading && etatLoading !== 'pdf'} onClick={() => exporterEtat('pdf')}>
             Télécharger le PDF
           </Button>,
         ]}
@@ -750,7 +755,7 @@ export default function Produits() {
                 color: isEntree ? 'green' : 'red',
                 content: (
                   <div>
-                    <Text strong style={{ color: isEntree ? '#10b981' : '#ef4444' }}>
+                    <Text strong style={{ color: isEntree ? TONS_STATUT.succes.couleur : TONS_STATUT.danger.couleur }}>
                       {isEntree ? '+' : '−'}{fmtStock(m.quantite)} {drawerProduit?.unite || 'unité'}
                     </Text>
                     {m.motif && (
@@ -759,7 +764,7 @@ export default function Produits() {
                       </Tag>
                     )}
                     <br />
-                    <Text style={{ fontSize: 14, color: '#475569' }}>{source}</Text>
+                    <Text style={{ fontSize: 15, color: COULEURS.texteSecond }}>{source}</Text>
                     <br />
                     <Text type="secondary" style={{ fontSize: 13 }}>
                       {fmtDateHeure(m.date) /* date UTC naïve du backend → heure locale */}

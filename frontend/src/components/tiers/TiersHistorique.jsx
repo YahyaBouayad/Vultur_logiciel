@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Card, Row, Col, Statistic, Table, Tag, Typography, Empty } from 'antd'
 import { totalLignes, sousTotalLigne } from './tiersUtils'
+import { COULEURS, POLICE_TITRE } from '../../theme'
 
 const { Text } = Typography
 
@@ -60,7 +61,7 @@ export default function TiersHistorique({
     },
     {
       title: 'Sous-total', key: 'soustotal', width: 130,
-      render: (_, l) => <Text strong style={{ color: '#1e293b' }}>{sousTotalLigne(l).toFixed(2)} MAD</Text>,
+      render: (_, l) => <Text strong style={{ color: COULEURS.graphite }}>{sousTotalLigne(l).toFixed(2)} MAD</Text>,
     },
   ]
 
@@ -69,22 +70,22 @@ export default function TiersHistorique({
       <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
         {kpis(stats).map(k => (
           <Col xs={12} sm={6} key={k.titre}>
-            <Card size="small" style={{ borderRadius: 8, textAlign: 'center', borderTop: `3px solid ${k.couleur}` }}>
+            <Card size="small" style={{ borderRadius: 20, height: '100%' }} styles={{ body: { padding: '14px 16px' } }}>
               <Statistic
-                title={<span style={{ fontSize: 14 }}>{k.titre}</span>}
+                title={<span style={{ fontSize: 15, color: COULEURS.texteSecond }}>{k.titre}</span>}
                 value={k.valeur}
                 suffix={k.suffix}
-                styles={{ content: { fontSize: k.suffix ? 18 : 22, fontWeight: 700, color: k.couleur } }}
-                prefix={k.icone}
+                styles={{ content: { fontFamily: POLICE_TITRE, fontSize: k.suffix ? 20 : 24, fontWeight: 600, color: COULEURS.graphite } }}
+                prefix={k.icone && <span style={{ color: k.couleur || COULEURS.bleu, marginRight: 4 }}>{k.icone}</span>}
               />
             </Card>
           </Col>
         ))}
       </Row>
 
-      <Card size="small" style={{ borderRadius: 8 }} styles={{ body: { padding: 0 } }}>
-        <div style={{ padding: '12px 16px', borderBottom: '1px solid #f0f0f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <Text strong>{titre}</Text>
+      <Card size="small" style={{ borderRadius: 20, overflow: 'hidden' }} styles={{ body: { padding: 0 } }}>
+        <div style={{ padding: '12px 16px', borderBottom: `1px solid ${COULEURS.ligneDouce}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <Text strong style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 18, color: COULEURS.graphite }}>{titre}</Text>
           {stats.montantEnCours > 0 && (
             <Text type="secondary" style={{ fontSize: 14 }}>{texteEnAttente(stats.montantEnCours)}</Text>
           )}
@@ -101,7 +102,7 @@ export default function TiersHistorique({
             pagination={documents.length > 10 ? { pageSize: 10, size: 'small' } : false}
             expandable={{
               expandedRowRender: (doc) => (
-                <div style={{ padding: '8px 0', background: '#fafafa' }}>
+                <div style={{ padding: '8px 0', background: '#f7f8fa' }}>
                   <Table
                     size="small"
                     dataSource={doc.lignes}
@@ -115,7 +116,7 @@ export default function TiersHistorique({
                           <Text strong>Total HT</Text>
                         </Table.Summary.Cell>
                         <Table.Summary.Cell index={4}>
-                          <Text strong style={{ color: '#1e293b' }}>{totalLignes(doc).toFixed(2)} MAD</Text>
+                          <Text strong style={{ color: COULEURS.graphite }}>{totalLignes(doc).toFixed(2)} MAD</Text>
                         </Table.Summary.Cell>
                       </Table.Summary.Row>
                     )}

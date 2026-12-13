@@ -1,14 +1,18 @@
 import {
   Table, Button, Typography, Space, Popconfirm,
-  message, Drawer, Divider, Badge, Empty, Input, Tabs, Tag, Alert,
-  Form, Modal, DatePicker, Select, List, Switch,
+  message, Drawer, Divider, Empty, Input, Tag, Alert,
+  Form, Modal, DatePicker, Select, Switch, Timeline, Progress,
 } from 'antd'
 import {
   CheckCircleOutlined, CloseCircleOutlined, SearchOutlined, FileTextOutlined,
-  WarningOutlined, ClockCircleOutlined, FilePdfOutlined, EditOutlined,
-  BellOutlined, DeleteOutlined, PlusOutlined, FileProtectOutlined, EuroOutlined,
+  WarningOutlined, FilePdfOutlined, EditOutlined,
+  BellOutlined, DeleteOutlined, FileProtectOutlined,
   CreditCardOutlined, RollbackOutlined, ClearOutlined, CarOutlined,
 } from '@ant-design/icons'
+import { COULEURS, TONS_STATUT, POLICE_TITRE } from '../theme'
+import StatutPill from '../components/StatutPill'
+import OngletsPilules from '../components/factures/OngletsPilules'
+import { statutFacture } from '../utils/statuts'
 import RelancePDF from '../components/pdf/RelancePDF'
 import AvoirPDF from '../components/pdf/AvoirPDF'
 import { useEffect, useRef, useState } from 'react'
@@ -27,6 +31,7 @@ import PaiementModal from '../components/PaiementModal'
 import AvoirModal from '../components/AvoirModal'
 import useActionUrl from '../hooks/useActionUrl'
 import usePersistentState from '../hooks/usePersistentState'
+import NomCellule from '../components/NomCellule'
 
 const isHulio = (f) => f?.type_facture === 'hulio'
 
@@ -38,29 +43,54 @@ const entreprisePour = (facture, settings) =>
 // Arrondi au centime, identique au serveur (utils/calculs.py : arrondi)
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 const PAGE_SIZE   = 50
 const ONGLETS     = ['toutes', 'impayes', 'retard']
-const statutColor = { émise: 'processing', payée: 'success', annulée: 'error' }
-const statutLabel = { émise: 'Émise', payée: 'Payée', annulée: 'Annulée' }
+const estEnRetard = (imp) => !!imp && (imp.niveau === 'retard' || imp.niveau === 'critique')
+
+// Affichage seul des montants (séparateur de milliers, 2 décimales)
+const fmt = (n) => Number(n || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const fmtDate = (d) => new Date(d).toLocaleDateString('fr-FR')
 
 const niveauConfig = {
-  normal:    { color: '#e2e8f0', text: '#64748b' },
-  attention: { color: '#fef9c3', text: '#b45309' },
-  retard:    { color: '#fed7aa', text: '#c2410c' },
-  critique:  { color: '#fee2e2', text: '#dc2626' },
+  normal:    { color: '#eef0f5', text: TONS_STATUT.neutre.couleur },
+  attention: { color: TONS_STATUT.alerte.fond, text: TONS_STATUT.alerte.couleur },
+  retard:    { color: TONS_STATUT.danger.fond, text: TONS_STATUT.danger.couleur },
+  critique:  { color: TONS_STATUT.danger.fond, text: TONS_STATUT.danger.couleur },
 }
 
 function RetardTag({ jours, niveau }) {
   if (jours <= 0) return <Text type="secondary" style={{ fontSize: 14 }}>{Math.abs(jours)}j restants</Text>
   const cfg = niveauConfig[niveau] || niveauConfig.normal
   return (
-    <Tag style={{ background: cfg.color, color: cfg.text, border: 'none', fontWeight: 600, fontSize: 14 }}>
+    <Tag style={{ background: cfg.color, color: cfg.text, border: 'none', fontWeight: 700, fontSize: 14 }}>
       {jours}j de retard
     </Tag>
   )
 }
+
+// Titre de bloc du tiroir (Lexend, graphite)
+const TitreBloc = ({ children, style }) => (
+  <h3 style={{ margin: '0 0 12px', fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 19, color: COULEURS.graphite, ...style }}>
+    {children}
+  </h3>
+)
+
+// Ligne libellé / valeur du bloc « Détails »
+const LigneDetail = ({ libelle, children, style }) => (
+  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, ...style }}>
+    <Text type="secondary">{libelle}</Text>
+    {children}
+  </div>
+)
+
+const PASTILLE = (couleur, creuse = false) => (
+  <span style={{
+    display: 'inline-block', width: 16, height: 16, borderRadius: 8, boxSizing: 'border-box',
+    background: creuse ? COULEURS.blanc : couleur, border: creuse ? `3px solid ${couleur}` : 'none',
+  }} />
+)
 
 // Textes de confirmation en français simple (conséquence expliquée)
 const confirmMarquerPayee = (f) => ({
@@ -107,6 +137,8 @@ export default function Factures() {
   const [clients, setClients]   = useState([])
   const [produits, setProduits] = useState([])
   const [impayes, setImpayes]   = useState([])
+  // Liste des impayés reçue : une facture émise absente de la liste ne doit plus rien
+  const [impayesCharges, setImpayesCharges] = useState(false)
 
   const { refresh: refreshImpayes } = useImpayes()
   const { settings } = useSettings()
@@ -152,8 +184,8 @@ export default function Factures() {
   useEffect(() => {
     let annule = false
     api.get('/factures/impayes')
-      .then(r => { if (!annule) setImpayes(r.data) })
-      .catch(() => { if (!annule) setImpayes([]) })
+      .then(r => { if (!annule) { setImpayes(r.data); setImpayesCharges(true) } })
+      .catch(() => { if (!annule) { setImpayes([]); setImpayesCharges(false) } })
     return () => { annule = true }
   }, [version])
 
@@ -608,21 +640,22 @@ export default function Factures() {
       title: 'Numéro',
       dataIndex: 'numero',
       key: 'numero',
-      width: 160,
+      width: 170,
       render: (v, r) => (
-        <Space size={4}>
-          <Text code style={{ fontWeight: 600 }}>{v}</Text>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+          <Text strong style={{ color: COULEURS.graphite, whiteSpace: 'nowrap' }}>{v}</Text>
           {isHulio(r) && <Tag color="magenta" style={{ margin: 0 }}>Hulio</Tag>}
-        </Space>
+        </div>
       ),
     },
     {
       title: 'Client',
       dataIndex: 'client_id',
       key: 'client',
+      width: 190,
       render: (id) => {
         const c = clients.find(c => c.id === id)
-        return <Text strong>{c?.nom || '—'}</Text>
+        return <NomCellule nom={c?.nom} />
       },
     },
     {
@@ -630,19 +663,31 @@ export default function Factures() {
       dataIndex: 'date_emission',
       key: 'date',
       width: 130,
-      render: (v) => new Date(v).toLocaleDateString('fr-FR'),
+      // Écrans < 1600 px : masquée (visible dans le détail) pour garder montant et statut à l'écran
+      responsive: ['xxl'],
+      render: (v) => fmtDate(v),
     },
     {
       title: 'Échéance',
       dataIndex: 'date_echeance',
       key: 'echeance',
       width: 120,
-      render: (v) => v ? new Date(v).toLocaleDateString('fr-FR') : <Text type="secondary">—</Text>,
+      render: (v, r) => {
+        if (!v) return <Text type="secondary">—</Text>
+        const retard = r.statut === 'émise' && estEnRetard(impayes.find(i => i.id === r.id))
+        return (
+          <span style={retard ? { color: TONS_STATUT.danger.couleur, fontWeight: 700 } : undefined}>
+            {fmtDate(v)}
+          </span>
+        )
+      },
     },
     {
       title: 'Retard',
       key: 'retard',
       width: 140,
+      // Écrans < 1600 px : le retard se lit déjà sur l'échéance en rouge et la pastille « En retard »
+      responsive: ['xxl'],
       render: (_, record) => {
         if (record.statut !== 'émise') return <Text type="secondary">—</Text>
         const imp = impayes.find(i => i.id === record.id)
@@ -653,11 +698,12 @@ export default function Factures() {
     {
       title: 'Montant TTC',
       key: 'montant',
-      width: 150,
+      width: 160,
+      align: 'right',
       render: (_, r) => (
         <div style={{ lineHeight: 1.25 }}>
-          <Text strong>{(r.montant_ttc || 0).toFixed(2)} MAD</Text>
-          <div><Text type="secondary" style={{ fontSize: 13 }}>HT {(r.montant_ht || 0).toFixed(2)}</Text></div>
+          <Text strong style={{ fontSize: 16 }}>{fmt(r.montant_ttc)} MAD</Text>
+          <div><Text type="secondary" style={{ fontSize: 14 }}>HT {fmt(r.montant_ht)}</Text></div>
         </div>
       ),
     },
@@ -665,128 +711,288 @@ export default function Factures() {
       title: 'Statut',
       dataIndex: 'statut',
       key: 'statut',
-      width: 100,
-      render: (v) => <Badge status={statutColor[v]} text={statutLabel[v]} />,
+      width: 150,
+      render: (v, r) => {
+        const imp = impayes.find(i => i.id === r.id)
+        const s = statutFacture(v, { paye: imp?.montant_paye || 0, enRetard: estEnRetard(imp), soldeNul: impayesCharges && !imp })
+        return <StatutPill ton={s.ton} symbole={s.symbole} taille="petit">{s.libelle}</StatutPill>
+      },
     },
     {
       title: 'Actions',
       key: 'actions',
-      width: 250,
+      width: 330,
+      fixed: 'right',
       render: (_, record) => <RowActions {...actionsLigne(record)} />,
     },
   ]
 
+  // Compteur « Toutes » : total renvoyé par le serveur, connu seulement quand cet onglet est affiché
   const tabItems = [
-    { key: 'toutes',  label: `Toutes` },
-    { key: 'impayes', label: <span><ClockCircleOutlined style={{ marginRight: 4 }} />Impayées ({nbImpayes})</span> },
-    {
-      key: 'retard',
-      label: (
-        <span style={{ color: nbRetard > 0 ? '#dc2626' : undefined }}>
-          <WarningOutlined style={{ marginRight: 4 }} />En retard ({nbRetard})
-        </span>
-      ),
-    },
+    { cle: 'toutes',  libelle: 'Toutes', compte: onglet === 'toutes' && !loading && !filtresActifs ? total : null },
+    { cle: 'impayes', libelle: 'À encaisser', compte: nbImpayes },
+    { cle: 'retard',  libelle: 'En retard', compte: nbRetard, danger: true },
   ]
 
-  // ── Barre d'actions du tiroir (point central de la facture) ─────────────────
+  // ── Tiroir : montants, historique, actions ─────────────────────────────────
   const detailCharge = !paiLoading && !avoirLoading
-  const barreActions = () => {
-    if (!selected) return null
-    const { solde } = montantsSelected()
-    const resteDu   = selected.statut === 'émise' && detailCharge && solde > 0.01
-    const avoirPossible = selected.statut !== 'annulée' && detailCharge && solde > 0.01
-    const pdfPret = selectedBL || isHulio(selected)
+  const impSelected  = selected ? impayes.find(i => i.id === selected.id) : null
 
+  // Grand encart « Reste à payer » (factures émises) avec le bouton Encaisser
+  const encartReste = () => {
+    if (!selected || selected.statut !== 'émise' || !detailCharge) return null
+    const m = montantsSelected()
+    const resteDu = m.solde > 0.01
+    const pourcent = m.net > 0 ? Math.min(100, Math.round((m.paye / m.net) * 100)) : 0
     return (
-      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, marginBottom: 16 }}>
-        {selected.statut === 'émise' && detailCharge && (
-          <div style={{ marginBottom: 12 }}>
-            <Text style={{ fontSize: 16 }}>
-              Reste à payer :{' '}
-              <Text strong style={{ fontSize: 18, color: solde > 0.01 ? '#dc2626' : '#10b981' }}>
-                {solde.toFixed(2)} MAD TTC
-              </Text>
-            </Text>
-          </div>
-        )}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {resteDu && (
-            <Button type="primary" size="large" icon={<CreditCardOutlined />}
-              onClick={() => ouvrirPaiement(selected, solde)}>
-              Encaisser
-            </Button>
-          )}
-          {selected.statut === 'émise' && (
-            <Button icon={<BellOutlined />} onClick={() => openRelanceModal(selected)}>
-              Relance
-            </Button>
-          )}
-          {avoirPossible && (
-            <Button icon={<FileProtectOutlined />} onClick={() => ouvrirAvoir(selected)}>
-              Créer un avoir
-            </Button>
-          )}
-          <Button
-            type={selected.statut === 'émise' ? 'default' : 'primary'}
-            icon={<FilePdfOutlined />}
-            disabled={!pdfPret}
-            loading={pdfLoadingIds.has(selected.id)}
-            onClick={() => downloadFacturePDF(selected)}
-          >
-            Télécharger le PDF
-          </Button>
-          {isHulio(selected) && (
-            <Button icon={<FileTextOutlined />} loading={pdfLoadingIds.has(`simple-${selected.id}`)}
-              onClick={() => downloadFacturePDF(selected, true)}>
-              PDF simplifié (officine)
-            </Button>
-          )}
-          {selected.statut === 'émise' && (
-            <Button icon={<EditOutlined />} onClick={() => openEdit(selected)}>
-              Modifier
-            </Button>
-          )}
-          {selected.statut === 'émise' && (
-            <RowActions principales={[{
-              key: 'payee', label: 'Marquer payée', icon: <CheckCircleOutlined />,
-              confirm: confirmMarquerPayee(selected), onClick: () => marquerPayee(selected),
-            }]} />
-          )}
-          {selected.statut === 'payée' && (
-            <RowActions principales={[{
-              key: 'reouvrir', label: 'Remettre à payer', icon: <RollbackOutlined />,
-              disabled: paiements.length > 0,
-              confirm: confirmReouvrir(selected), onClick: () => reouvrir(selected),
-            }]} />
-          )}
-          {selected.statut === 'émise' && (
-            <RowActions principales={[{
-              key: 'annuler', label: 'Annuler la facture', icon: <CloseCircleOutlined />, danger: true,
-              confirm: confirmAnnuler(selected), onClick: () => annuler(selected),
-            }]} />
-          )}
-          {selected.statut === 'annulée' && (
-            <RowActions principales={[{
-              key: 'supprimer', label: 'Supprimer définitivement', icon: <DeleteOutlined />, danger: true,
-              confirm: confirmSupprimer(selected), onClick: () => deleteFacture(selected),
-            }]} />
-          )}
+      <div style={{
+        background: COULEURS.bleuTeinte, border: `2px solid ${COULEURS.bleuBordure}`, borderRadius: 16,
+        padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 24,
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 700, fontSize: 17 }}>Reste à payer</span>
+          <span style={{
+            fontFamily: POLICE_TITRE, fontSize: 34, fontWeight: 600, lineHeight: 1.1,
+            color: resteDu ? COULEURS.bleuActionFonce : TONS_STATUT.succes.couleur,
+          }}>
+            {fmt(m.solde)} MAD
+          </span>
         </div>
-        {selected.statut === 'payée' && paiements.length > 0 && (
-          <Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 14 }}>
-            Pour remettre cette facture à payer, supprimez d'abord les paiements enregistrés (plus bas).
-          </Text>
+        <Progress percent={pourcent} showInfo={false} size={{ height: 12 }} strokeColor={COULEURS.bleu} railColor="#d3e2fd" />
+        <div style={{ color: COULEURS.texteSecond, fontSize: 15 }}>
+          {fmt(m.paye)} MAD déjà reçus sur {fmt(m.net)} MAD TTC
+          {m.avoirsTTC > 0 && ` (avoirs de ${fmt(m.avoirsTTC)} MAD déduits)`}
+        </div>
+        {resteDu && (
+          <Button type="primary" block icon={<CreditCardOutlined />}
+            style={{ height: 56, fontSize: 19, borderRadius: 14 }}
+            onClick={() => ouvrirPaiement(selected, m.solde)}>
+            Encaisser {fmt(m.solde)} MAD
+          </Button>
         )}
       </div>
     )
   }
 
+  // Historique : création, paiements, avoirs, relances (données déjà chargées dans le tiroir)
+  const historique = () => {
+    if (!selected) return null
+    if (paiLoading || avoirLoading || relLoading) {
+      return <div style={{ padding: 16, color: COULEURS.texteSecond }}>Chargement…</div>
+    }
+    const sousTexte = (t) => <div style={{ color: COULEURS.texteSecond, fontSize: 15 }}>{t}</div>
+    const boutons = (...b) => <Space size={8} wrap style={{ marginTop: 8 }}>{b}</Space>
+    const evenements = []
+
+    evenements.push({
+      date: selected.date_emission, ordre: 0, key: 'creation',
+      icon: PASTILLE(COULEURS.graphite),
+      content: (
+        <div>
+          <div style={{ fontWeight: 700 }}>Facture créée</div>
+          {sousTexte(isHulio(selected)
+            ? `${fmtDate(selected.date_emission)} · traitement Hulio`
+            : <>
+                {fmtDate(selected.date_emission)} · depuis le{' '}
+                <Button type="link" style={{ padding: 0, height: 'auto', fontSize: 15 }}
+                  onClick={() => navigate(`/bons-livraison?ouvrir=${selected.bon_livraison_id}`)}>
+                  BL n° {selected.bon_livraison_id}
+                </Button>
+              </>)}
+        </div>
+      ),
+    })
+
+    paiements.forEach(p => evenements.push({
+      date: p.date, ordre: 1, key: `pai-${p.id}`,
+      icon: PASTILLE(TONS_STATUT.succes.couleur),
+      content: (
+        <div>
+          <div style={{ fontWeight: 700 }}>Paiement de {fmt(p.montant)} MAD reçu</div>
+          {sousTexte(
+            `${fmtDate(p.date)} · `
+            + ({ espèces: 'Espèces', virement: 'Virement', chèque: 'Chèque', carte: 'Carte bancaire' }[p.mode] || p.mode)
+            + (p.notes ? ` · ${p.notes}` : '')
+          )}
+          {boutons(
+            <Popconfirm key="sup" title="Supprimer ce paiement ?"
+              description="Le reste à payer de la facture augmentera d'autant."
+              onConfirm={() => deletePaiement(p.id)} okText="Oui, supprimer" cancelText="Non"
+              okButtonProps={{ danger: true }}>
+              <Button danger icon={<DeleteOutlined />}>Supprimer</Button>
+            </Popconfirm>,
+          )}
+        </div>
+      ),
+    }))
+
+    avoirs.forEach(av => evenements.push({
+      date: av.date, ordre: 2, key: `av-${av.id}`,
+      icon: PASTILLE(COULEURS.bleu),
+      content: (
+        <div>
+          <div style={{ fontWeight: 700 }}>
+            Avoir {av.numero} : {fmt(av.montant_ttc)} MAD TTC
+            <span style={{ color: COULEURS.texteSecond, fontWeight: 400, fontSize: 15 }}>
+              {' '}({Number(av.montant_ht).toFixed(2)} HT{av.saisie_ttc ? ' · saisi en TTC' : ''})
+            </span>
+          </div>
+          {sousTexte(
+            `${fmtDate(av.date)} · `
+            + ({ annulation: 'Annulation', retour: 'Retour marchandise', commercial: 'Geste commercial' }[av.motif] || av.motif)
+            + (av.notes ? ` · ${av.notes}` : '')
+          )}
+          {boutons(
+            <Button key="pdf" icon={<FilePdfOutlined />} onClick={() => downloadAvoirPDF(av)}>PDF</Button>,
+            <Popconfirm key="sup" title="Supprimer cet avoir ?"
+              description="Le montant de l'avoir redeviendra dû par le client."
+              onConfirm={() => deleteAvoir(av.id)} okText="Oui, supprimer" cancelText="Non"
+              okButtonProps={{ danger: true }}>
+              <Button danger icon={<DeleteOutlined />}>Supprimer</Button>
+            </Popconfirm>,
+          )}
+        </div>
+      ),
+    }))
+
+    relances.forEach((rel, idx) => evenements.push({
+      date: rel.date, ordre: 3, key: `rel-${rel.id}`,
+      icon: PASTILLE(TONS_STATUT.alerte.couleur),
+      content: (
+        <div>
+          <div style={{ fontWeight: 700 }}>
+            {idx === 0 ? '1ère' : idx === 1 ? '2ème' : `${idx + 1}ème`} relance
+          </div>
+          {sousTexte(`${fmtDate(rel.date)} · ${rel.notes || 'sans note'}`)}
+          {boutons(
+            <Button key="pdf" icon={<FilePdfOutlined />} onClick={() => downloadRelancePDF(rel, idx + 1)}>
+              Lettre PDF
+            </Button>,
+            <Popconfirm key="sup" title="Supprimer cette relance ?"
+              onConfirm={() => deleteRelance(rel.id)} okText="Oui, supprimer" cancelText="Non"
+              okButtonProps={{ danger: true }}>
+              <Button danger icon={<DeleteOutlined />}>Supprimer</Button>
+            </Popconfirm>,
+          )}
+        </div>
+      ),
+    }))
+
+    evenements.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.ordre - b.ordre)
+    const items = evenements.map(({ key, icon, content }) => ({ key, icon, content }))
+
+    // Étape à venir : solde attendu (facture émise avec un reste dû)
+    const { solde } = montantsSelected()
+    const echeance = selected.date_echeance || impSelected?.date_echeance
+    if (selected.statut === 'émise' && solde > 0.01 && echeance) {
+      const j = impSelected?.jours_retard
+      items.push({
+        key: 'attendu',
+        icon: PASTILLE(estEnRetard(impSelected) ? TONS_STATUT.danger.couleur : COULEURS.bleu, true),
+        content: (
+          <div>
+            <div style={{ fontWeight: 700 }}>Solde attendu avant le {fmtDate(echeance)}</div>
+            {j != null && sousTexte(j > 0 ? `${j} jour(s) de retard` : j === 0 ? "Aujourd'hui" : `Dans ${Math.abs(j)} jour(s)`)}
+          </div>
+        ),
+      })
+    }
+
+    return <Timeline items={items} />
+  }
+
+  // Actions secondaires du tiroir (mêmes conditions qu'auparavant)
+  const actionsTiroir = () => {
+    if (!selected) return null
+    const { solde } = montantsSelected()
+    const avoirPossible = selected.statut !== 'annulée' && detailCharge && solde > 0.01
+    const pdfPret = selectedBL || isHulio(selected)
+    const grand = { height: 50, borderRadius: 12 }
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <Button
+          block
+          icon={<FilePdfOutlined />}
+          disabled={!pdfPret}
+          loading={pdfLoadingIds.has(selected.id)}
+          onClick={() => downloadFacturePDF(selected)}
+          style={{ ...grand, borderColor: COULEURS.graphite, color: COULEURS.graphite }}
+        >
+          Télécharger le PDF
+        </Button>
+        {isHulio(selected) && (
+          <Button block icon={<FileTextOutlined />} loading={pdfLoadingIds.has(`simple-${selected.id}`)}
+            style={grand} onClick={() => downloadFacturePDF(selected, true)}>
+            PDF simplifié (officine)
+          </Button>
+        )}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+          {avoirPossible && (
+            <Button icon={<FileProtectOutlined />} style={grand} onClick={() => ouvrirAvoir(selected)}>
+              Créer un avoir
+            </Button>
+          )}
+          {selected.statut === 'émise' && (
+            <Button icon={<BellOutlined />} style={grand} onClick={() => openRelanceModal(selected)}>
+              Noter une relance
+            </Button>
+          )}
+          {selected.statut === 'émise' && (
+            <Button icon={<EditOutlined />} style={grand} onClick={() => openEdit(selected)}>
+              Modifier
+            </Button>
+          )}
+          {selected.statut === 'émise' && (
+            <div className="fact-action-pleine">
+              <RowActions principales={[{
+                key: 'payee', label: 'Marquer payée', icon: <CheckCircleOutlined />,
+                confirm: confirmMarquerPayee(selected), onClick: () => marquerPayee(selected),
+              }]} />
+            </div>
+          )}
+          {selected.statut === 'payée' && (
+            <div className="fact-action-pleine">
+              <RowActions principales={[{
+                key: 'reouvrir', label: 'Remettre à payer', icon: <RollbackOutlined />,
+                disabled: paiements.length > 0,
+                confirm: confirmReouvrir(selected), onClick: () => reouvrir(selected),
+              }]} />
+            </div>
+          )}
+        </div>
+        {selected.statut === 'payée' && paiements.length > 0 && (
+          <Text type="secondary" style={{ fontSize: 15 }}>
+            Pour remettre cette facture à payer, supprimez d'abord les paiements enregistrés (dans l'historique).
+          </Text>
+        )}
+        {selected.statut === 'émise' && (
+          <div className="fact-lien-danger">
+            <RowActions principales={[{
+              key: 'annuler', label: 'Annuler la facture', danger: true,
+              confirm: confirmAnnuler(selected), onClick: () => annuler(selected),
+            }]} />
+          </div>
+        )}
+        {selected.statut === 'annulée' && (
+          <div className="fact-lien-danger">
+            <RowActions principales={[{
+              key: 'supprimer', label: 'Supprimer définitivement', danger: true,
+              confirm: confirmSupprimer(selected), onClick: () => deleteFacture(selected),
+            }]} />
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const encadre = { background: '#f7f8fa', border: `1px solid ${COULEURS.ligneDouce}`, borderRadius: 12, padding: '10px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 15 }
+
   return (
     <div>
       <PageEnTete
         titre="Factures"
-        sousTitre="Cliquez sur une facture pour tout voir et agir : encaisser, relancer, créer un avoir…"
+        sousTitre="Une facture se crée depuis un bon de livraison livré."
         actions={
           <Button icon={<CarOutlined />} onClick={() => navigate('/bons-livraison')}>
             Facturer un bon de livraison
@@ -807,35 +1013,48 @@ export default function Factures() {
             </span>
           }
           action={onglet !== 'retard' && (
-            <Button size="small" danger onClick={() => handleOngletChange('retard')}>Voir</Button>
+            <Button danger onClick={() => handleOngletChange('retard')}>Voir</Button>
           )}
-          style={{ marginBottom: 16, borderRadius: 8 }}
+          style={{ marginBottom: 20, borderRadius: 16 }}
         />
       )}
 
       <style>{`
-        .row-critique td { background: #fff1f2 !important; }
-        .row-retard   td { background: #fff7ed !important; }
-        .row-attention td { background: #fefce8 !important; }
+        .row-critique td { background: #fff5f4 !important; }
+        .row-retard   td { background: #fff8f6 !important; }
+        .row-attention td { background: #fffaf0 !important; }
         .ligne-cliquable { cursor: pointer; }
+        .fact-action-pleine > div, .fact-action-pleine .ant-space, .fact-action-pleine .ant-space-item { display: block !important; width: 100%; }
+        .fact-action-pleine .ant-btn { width: 100%; height: 50px; border-radius: 12px; }
+        .fact-lien-danger { text-align: center; }
+        .fact-lien-danger .ant-btn,
+        .fact-lien-danger .ant-btn:not(:disabled):hover {
+          border: none !important; background: transparent !important; box-shadow: none !important;
+          text-decoration: underline; height: 44px; color: ${TONS_STATUT.danger.couleur} !important;
+        }
       `}</style>
 
-      <div style={{ background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
-        <Tabs items={tabItems} activeKey={onglet} onChange={handleOngletChange} style={{ marginBottom: 12 }} />
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+        <OngletsPilules label="Filtrer les factures" items={tabItems} actif={onglet} onChange={handleOngletChange} />
+        <div style={{ flex: 1 }} />
+        <Input
+          prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+          placeholder="Rechercher par numéro..."
+          aria-label="Rechercher une facture"
+          value={search}
+          onChange={(e) => handleSearchChange(e.target.value)}
+          style={{ width: 260, height: 48 }}
+          allowClear
+          onClear={() => handleSearchChange('')}
+        />
+      </div>
+
+      <div style={{ background: COULEURS.blanc, borderRadius: 20, border: `1px solid ${COULEURS.ligneDouce}`, padding: '16px 16px 8px' }}>
         <Space style={{ marginBottom: 16 }} wrap>
-          <Input
-            prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
-            placeholder="Rechercher par numéro..."
-            value={search}
-            onChange={(e) => handleSearchChange(e.target.value)}
-            style={{ width: 240 }}
-            allowClear
-            onClear={() => handleSearchChange('')}
-          />
           <Select
             placeholder="Tous les statuts"
             allowClear
-            style={{ width: 160 }}
+            style={{ width: 180 }}
             value={filterStatut}
             onChange={handleStatutChange}
             options={[
@@ -847,7 +1066,7 @@ export default function Factures() {
           <Select
             placeholder="Tous les clients"
             allowClear
-            style={{ width: 240 }}
+            style={{ width: 260 }}
             showSearch
             value={filterClient}
             onChange={handleClientChange}
@@ -865,7 +1084,7 @@ export default function Factures() {
           loading={loading}
           rowClassName={(r) => `ligne-cliquable ${rowClassName(r)}`}
           onRow={(record) => ({ onClick: () => openDrawer(record) })}
-          scroll={{ x: 1100 }}
+          scroll={{ x: 'max-content' }}
           pagination={{
             current: page,
             pageSize: PAGE_SIZE,
@@ -877,56 +1096,101 @@ export default function Factures() {
           locale={{ emptyText: filtresActifs ? 'Aucune facture ne correspond aux filtres' : 'Aucune facture' }}
         />
       </div>
+      <p style={{ margin: '12px 0 0', color: COULEURS.texteSecond, fontSize: 15 }}>
+        Astuce : cliquez sur une ligne pour ouvrir la facture (encaisser, relancer, créer un avoir…).
+      </p>
 
       {/* Tiroir détail : point central de la facture */}
       <Drawer
-        title={
-          <Space>
-            <Text strong style={{ fontSize: 17 }}>Facture {selected?.numero}</Text>
-            {selected && <Badge status={statutColor[selected.statut]} text={statutLabel[selected.statut]} />}
-            {isHulio(selected) && <Tag color="magenta" style={{ margin: 0 }}>Hulio</Tag>}
-          </Space>
-        }
+        title={selected && (() => {
+          const m = montantsSelected()
+          // Tant que paiements/avoirs de CETTE facture ne sont pas chargés, ne pas déduire d'acompte
+          const s = statutFacture(selected.statut, {
+            paye: detailCharge ? m.paye : 0,
+            enRetard: estEnRetard(impSelected),
+            soldeNul: detailCharge && m.solde <= 0.01,
+          })
+          return (
+            <div>
+              <div style={{ color: COULEURS.texteSecond, fontSize: 15, fontWeight: 400 }}>Facture</div>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 2 }}>
+                <span style={{ fontFamily: POLICE_TITRE, fontWeight: 600, fontSize: 28, color: COULEURS.graphite, lineHeight: 1.15 }}>
+                  {selected.numero}
+                </span>
+                <StatutPill ton={s.ton} symbole={s.symbole} taille="petit">{s.libelle}</StatutPill>
+                {isHulio(selected) && <Tag color="magenta" style={{ margin: 0 }}>Hulio</Tag>}
+              </div>
+              <div style={{ marginTop: 4, fontSize: 16, fontWeight: 400, color: COULEURS.texte }}>
+                {clients.find(c => c.id === selected.client_id)?.nom}
+              </div>
+            </div>
+          )
+        })()}
         open={drawer}
         onClose={fermerDrawer}
-        width={620}
+        size={480}
+        placement="right"
       >
         {selected && (
           <>
             {(() => {
-              const imp = impayes.find(i => i.id === selected.id)
+              const imp = impSelected
               if (imp && imp.jours_retard > 0 && selected.statut === 'émise') {
                 return (
                   <Alert
                     type={imp.niveau === 'critique' ? 'error' : 'warning'}
                     title={`${imp.jours_retard} jour(s) de retard de paiement`}
                     showIcon
-                    style={{ marginBottom: 16, borderRadius: 8 }}
+                    style={{ marginBottom: 16, borderRadius: 12 }}
                   />
                 )
               }
               return null
             })()}
 
-            {barreActions()}
+            {encartReste()}
 
-            <Space direction="vertical" style={{ width: '100%', marginBottom: 16 }} size={6}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <Text type="secondary">Numéro</Text>
-                <Text code strong>{selected.numero}</Text>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <Text type="secondary">Client</Text>
-                <Text strong>{clients.find(c => c.id === selected.client_id)?.nom}</Text>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <Text type="secondary">Date d'émission</Text>
-                <Text>{new Date(selected.date_emission).toLocaleDateString('fr-FR')}</Text>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <Text type="secondary">Date d'échéance</Text>
-                <Text>{selected.date_echeance ? new Date(selected.date_echeance).toLocaleDateString('fr-FR') : '—'}</Text>
-              </div>
+            {/* ── HISTORIQUE ── */}
+            <TitreBloc>Historique</TitreBloc>
+            {(() => {
+              const m = montantsSelected()
+              const solde        = selected?.statut === 'payée' ? 0 : m.solde
+              const totalPayeAff = selected?.statut === 'payée' ? m.net : m.paye
+              return (
+                <>
+                  {(paiements.length > 0 || selected?.statut === 'payée') && selected?.statut !== 'émise' && (
+                    <div style={encadre}>
+                      <span>Total encaissé : <strong>{totalPayeAff.toFixed(2)} MAD</strong></span>
+                      <span style={{ color: solde < 0.01 ? TONS_STATUT.succes.couleur : TONS_STATUT.danger.couleur }}>
+                        Solde restant : <strong>{solde.toFixed(2)} MAD TTC</strong>
+                      </span>
+                    </div>
+                  )}
+                  {avoirs.length > 0 && (
+                    <div style={encadre}>
+                      <span>
+                        Total avoirs émis : <strong>{m.avoirsTTC.toFixed(2)} MAD TTC</strong> ({m.avoirsHT.toFixed(2)} HT)
+                      </span>
+                    </div>
+                  )}
+                </>
+              )
+            })()}
+            <div style={{ marginTop: 8 }}>{historique()}</div>
+
+            <Divider />
+            {actionsTiroir()}
+
+            {/* ── DÉTAILS ── */}
+            <Divider />
+            <TitreBloc>Détails</TitreBloc>
+            <Space orientation="vertical" style={{ width: '100%', marginBottom: 16 }} size={8}>
+              <LigneDetail libelle="Date d'émission">
+                <Text>{fmtDate(selected.date_emission)}</Text>
+              </LigneDetail>
+              <LigneDetail libelle="Date d'échéance">
+                <Text>{selected.date_echeance ? fmtDate(selected.date_echeance) : '—'}</Text>
+              </LigneDetail>
               {(() => {
                 // Montants calculés par le serveur (taux propre aux factures Hulio, sinon TVA des paramètres)
                 const taux = Number(selected.taux_tva) || 0
@@ -936,258 +1200,49 @@ export default function Factures() {
                 const ttc = selected.montant_ttc || 0
                 return taux > 0 ? (
                   <>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Text type="secondary">TVA</Text>
+                    <LigneDetail libelle="TVA">
                       <Tag color={incluse ? 'blue' : 'default'} style={{ margin: 0 }}>
                         {incluse ? 'Prix TTC (TVA incluse)' : `HT + ${taux}% TVA`}
                       </Tag>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Text type="secondary">Montant HT</Text>
+                    </LigneDetail>
+                    <LigneDetail libelle="Montant HT">
                       <Text strong>{ht.toFixed(2)} MAD</Text>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Text type="secondary">TVA ({taux}%)</Text>
+                    </LigneDetail>
+                    <LigneDetail libelle={`TVA (${taux}%)`}>
                       <Text>{tva.toFixed(2)} MAD</Text>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #e2e8f0', paddingTop: 6 }}>
+                    </LigneDetail>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: `1px solid ${COULEURS.ligneDouce}`, paddingTop: 8 }}>
                       <Text strong>Total TTC</Text>
-                      <Text strong style={{ color: '#0d2c6e', fontSize: 16 }}>{ttc.toFixed(2)} MAD</Text>
+                      <Text strong style={{ color: COULEURS.graphite, fontSize: 17, fontFamily: POLICE_TITRE }}>{ttc.toFixed(2)} MAD</Text>
                     </div>
                   </>
                 ) : (
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <Text type="secondary">Montant HT</Text>
+                  <LigneDetail libelle="Montant HT">
                     <Text strong>{ht.toFixed(2)} MAD</Text>
-                  </div>
+                  </LigneDetail>
                 )
               })()}
               {isHulio(selected) ? (
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Text type="secondary">Origine</Text>
+                <LigneDetail libelle="Origine">
                   <Tag color="magenta" style={{ margin: 0 }}>Traitement Hulio</Tag>
-                </div>
+                </LigneDetail>
               ) : (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text type="secondary">BL associé</Text>
+                <LigneDetail libelle="BL associé">
                   <Button type="link" style={{ padding: 0, height: 'auto' }}
                     onClick={() => navigate(`/bons-livraison?ouvrir=${selected.bon_livraison_id}`)}>
                     BL n° {selected.bon_livraison_id}
                   </Button>
-                </div>
+                </LigneDetail>
               )}
               {selected.notes && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                  <Text type="secondary">Notes</Text>
+                <LigneDetail libelle="Notes">
                   <Text style={{ textAlign: 'right' }}>{selected.notes}</Text>
-                </div>
+                </LigneDetail>
               )}
             </Space>
 
-            {/* ── PAIEMENTS ── */}
             <Divider />
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Title level={5} style={{ margin: 0 }}>
-                <CreditCardOutlined style={{ color: '#3b82f6', marginRight: 6 }} />
-                Paiements {paiements.length > 0 && <Tag color="blue">{paiements.length}</Tag>}
-              </Title>
-            </div>
-
-            {(() => {
-              const m = montantsSelected()
-              const solde        = selected?.statut === 'payée' ? 0 : m.solde
-              const totalPayeAff = selected?.statut === 'payée' ? m.net : m.paye
-              return (paiements.length > 0 || selected?.statut === 'payée') && (
-                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '8px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                  <Text style={{ fontSize: 14, color: '#3b82f6' }}>Total encaissé : <strong>{totalPayeAff.toFixed(2)} MAD</strong></Text>
-                  <Text style={{ fontSize: 14, color: solde < 0.01 ? '#10b981' : '#dc2626' }}>
-                    Solde restant : <strong>{solde.toFixed(2)} MAD TTC</strong>
-                  </Text>
-                </div>
-              )
-            })()}
-
-            {paiLoading ? (
-              <div style={{ textAlign: 'center', padding: 16, color: '#94a3b8' }}>Chargement…</div>
-            ) : paiements.length === 0 ? (
-              <Empty description="Aucun paiement enregistré" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <List
-                size="small"
-                dataSource={paiements}
-                renderItem={(p) => (
-                  <List.Item
-                    style={{ padding: '8px 0' }}
-                    actions={[
-                      <Popconfirm key="sup" title="Supprimer ce paiement ?"
-                        description="Le reste à payer de la facture augmentera d'autant."
-                        onConfirm={() => deletePaiement(p.id)} okText="Oui, supprimer" cancelText="Non"
-                        okButtonProps={{ danger: true }}>
-                        <Button size="small" danger icon={<DeleteOutlined />}>Supprimer</Button>
-                      </Popconfirm>,
-                    ]}
-                  >
-                    <List.Item.Meta
-                      avatar={
-                        <div style={{ width: 28, height: 28, borderRadius: '50%', background: '#3b82f6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          <CreditCardOutlined style={{ color: '#fff', fontSize: 13 }} />
-                        </div>
-                      }
-                      title={
-                        <Text strong style={{ fontSize: 15 }}>
-                          {Number(p.montant).toFixed(2)} MAD
-                        </Text>
-                      }
-                      description={
-                        <Text type="secondary" style={{ fontSize: 14 }}>
-                          {new Date(p.date).toLocaleDateString('fr-FR')} ·{' '}
-                          {{ espèces: 'Espèces', virement: 'Virement', chèque: 'Chèque', carte: 'Carte bancaire' }[p.mode] || p.mode}
-                          {p.notes ? ` · ${p.notes}` : ''}
-                        </Text>
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
-            )}
-
-            {/* ── AVOIRS ── */}
-            <Divider />
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Title level={5} style={{ margin: 0 }}>
-                <FileProtectOutlined style={{ color: '#059669', marginRight: 6 }} />
-                Avoirs {avoirs.length > 0 && <Tag color="green">{avoirs.length}</Tag>}
-              </Title>
-            </div>
-
-            {(() => {
-              const { avoirsHT, avoirsTTC, solde } = montantsSelected()
-              return avoirs.length > 0 && (
-                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                  <Text style={{ fontSize: 14, color: '#059669' }}>
-                    Total avoirs émis : <strong>{avoirsTTC.toFixed(2)} MAD TTC</strong> ({avoirsHT.toFixed(2)} HT)
-                  </Text>
-                  <Text style={{ fontSize: 14, color: '#64748b' }}>Solde restant : <strong>{solde.toFixed(2)} MAD TTC</strong></Text>
-                </div>
-              )
-            })()}
-
-            {avoirLoading ? (
-              <div style={{ textAlign: 'center', padding: 16, color: '#94a3b8' }}>Chargement…</div>
-            ) : avoirs.length === 0 ? (
-              <Empty description="Aucun avoir émis" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <List
-                size="small"
-                dataSource={avoirs}
-                renderItem={(av) => (
-                  <List.Item
-                    style={{ padding: '8px 0' }}
-                    actions={[
-                      <Button key="pdf" size="small" icon={<FilePdfOutlined />} onClick={() => downloadAvoirPDF(av)}>
-                        PDF
-                      </Button>,
-                      <Popconfirm key="sup" title="Supprimer cet avoir ?"
-                        description="Le montant de l'avoir redeviendra dû par le client."
-                        onConfirm={() => deleteAvoir(av.id)} okText="Oui, supprimer" cancelText="Non"
-                        okButtonProps={{ danger: true }}>
-                        <Button size="small" danger icon={<DeleteOutlined />}>Supprimer</Button>
-                      </Popconfirm>,
-                    ]}
-                  >
-                    <List.Item.Meta
-                      avatar={
-                        <div style={{ width: 28, height: 28, borderRadius: '50%', background: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          <EuroOutlined style={{ color: '#fff', fontSize: 13 }} />
-                        </div>
-                      }
-                      title={
-                        <Text strong style={{ fontSize: 15 }}>
-                          {av.numero} — {Number(av.montant_ttc).toFixed(2)} MAD TTC
-                          <Text type="secondary" style={{ fontSize: 14, fontWeight: 400 }}>
-                            {' '}({Number(av.montant_ht).toFixed(2)} HT{av.saisie_ttc ? ' · saisi en TTC' : ''})
-                          </Text>
-                        </Text>
-                      }
-                      description={
-                        <Text type="secondary" style={{ fontSize: 14 }}>
-                          {new Date(av.date).toLocaleDateString('fr-FR')} ·{' '}
-                          {{ annulation: 'Annulation', retour: 'Retour marchandise', commercial: 'Geste commercial' }[av.motif] || av.motif}
-                          {av.notes ? ` · ${av.notes}` : ''}
-                        </Text>
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
-            )}
-
-            {/* ── RELANCES ── */}
-            <Divider />
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Title level={5} style={{ margin: 0 }}>
-                <BellOutlined style={{ color: '#f59e0b', marginRight: 6 }} />
-                Relances {relances.length > 0 && <Tag color="orange">{relances.length}</Tag>}
-              </Title>
-              {selected?.statut === 'émise' && (
-                <Button size="small" icon={<PlusOutlined />} onClick={() => openRelanceModal(selected)}>
-                  Nouvelle relance
-                </Button>
-              )}
-            </div>
-
-            {relLoading ? (
-              <div style={{ textAlign: 'center', padding: 16, color: '#94a3b8' }}>Chargement…</div>
-            ) : relances.length === 0 ? (
-              <Empty description="Aucune relance enregistrée" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <List
-                size="small"
-                dataSource={relances}
-                renderItem={(rel, idx) => (
-                  <List.Item
-                    style={{ padding: '8px 0' }}
-                    actions={[
-                      <Button key="pdf" size="small" icon={<FilePdfOutlined />}
-                        onClick={() => downloadRelancePDF(rel, idx + 1)}>
-                        Lettre PDF
-                      </Button>,
-                      <Popconfirm key="sup" title="Supprimer cette relance ?"
-                        onConfirm={() => deleteRelance(rel.id)} okText="Oui, supprimer" cancelText="Non"
-                        okButtonProps={{ danger: true }}>
-                        <Button size="small" danger icon={<DeleteOutlined />}>Supprimer</Button>
-                      </Popconfirm>,
-                    ]}
-                  >
-                    <List.Item.Meta
-                      avatar={
-                        <div style={{
-                          width: 28, height: 28, borderRadius: '50%', display: 'flex',
-                          alignItems: 'center', justifyContent: 'center', fontSize: 13,
-                          fontWeight: 700, color: '#fff', flexShrink: 0,
-                          background: idx === 0 ? '#3b82f6' : idx === 1 ? '#f59e0b' : '#dc2626',
-                        }}>
-                          {idx + 1}
-                        </div>
-                      }
-                      title={
-                        <Text strong style={{ fontSize: 15 }}>
-                          {idx === 0 ? '1ère' : idx === 1 ? '2ème' : `${idx + 1}ème`} relance —{' '}
-                          {new Date(rel.date).toLocaleDateString('fr-FR')}
-                        </Text>
-                      }
-                      description={rel.notes
-                        ? <Text type="secondary" style={{ fontSize: 14 }}>{rel.notes}</Text>
-                        : <Text type="secondary" style={{ fontSize: 14, fontStyle: 'italic' }}>Sans note</Text>
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
-            )}
-
-            <Divider />
-            <Title level={5} style={{ marginBottom: 12 }}>Articles</Title>
+            <TitreBloc>Articles</TitreBloc>
 
             {isHulio(selected) && selected.hulio ? (
               <Table
@@ -1195,6 +1250,7 @@ export default function Factures() {
                 dataSource={[selected.hulio]}
                 rowKey="produit_id"
                 pagination={false}
+                scroll={{ x: 520 }}
                 columns={[
                   { title: 'Médicament', dataIndex: 'designation' },
                   { title: 'Qté', dataIndex: 'quantite', width: 60 },
@@ -1202,13 +1258,13 @@ export default function Factures() {
                   { title: 'PBR', dataIndex: 'pbr', width: 90, render: (v) => v != null ? Number(v).toFixed(2) : '—' },
                   { title: 'Taux', dataIndex: 'taux_prise_en_charge', width: 70, render: (v) => v != null ? `${Number(v)}%` : '—' },
                   {
-                    title: 'Total', width: 110,
+                    title: 'Total', width: 110, align: 'right',
                     render: (_, h) => <Text strong>{(h.quantite * Number(h.ppm)).toFixed(2)} MAD</Text>,
                   },
                 ]}
               />
             ) : blLoading ? (
-              <div style={{ textAlign: 'center', padding: 24, color: '#94a3b8' }}>Chargement…</div>
+              <div style={{ textAlign: 'center', padding: 24, color: COULEURS.texteSecond }}>Chargement…</div>
             ) : !selectedBL ? (
               <Empty description="BL introuvable" />
             ) : (
@@ -1217,6 +1273,7 @@ export default function Factures() {
                 dataSource={selectedBL.lignes}
                 rowKey="id"
                 pagination={false}
+                scroll={{ x: 520 }}
                 columns={[
                   {
                     title: 'Produit',
@@ -1230,15 +1287,15 @@ export default function Factures() {
                   { title: 'Prix', dataIndex: 'prix_unitaire', width: 100, render: (v) => `${Number(v).toFixed(2)} MAD` },
                   { title: 'Remise', dataIndex: 'remise', width: 70, render: (v) => Number(v || 0) > 0 ? `${Number(v).toFixed(1)}%` : '—' },
                   {
-                    title: 'S-total', width: 110,
+                    title: 'S-total', width: 110, align: 'right',
                     render: (_, l) => <Text strong>{(l.quantite * Number(l.prix_unitaire) * (1 - Number(l.remise || 0) / 100)).toFixed(2)} MAD</Text>,
                   },
                 ]}
                 summary={() => (
                   <Table.Summary.Row>
                     <Table.Summary.Cell colSpan={4} align="right"><Text strong>Total</Text></Table.Summary.Cell>
-                    <Table.Summary.Cell>
-                      <Text strong style={{ color: '#10b981' }}>{totalBL(selectedBL).toFixed(2)} MAD</Text>
+                    <Table.Summary.Cell align="right">
+                      <Text strong style={{ color: COULEURS.graphite }}>{totalBL(selectedBL).toFixed(2)} MAD</Text>
                     </Table.Summary.Cell>
                   </Table.Summary.Row>
                 )}
@@ -1253,7 +1310,7 @@ export default function Factures() {
         zIndex={1100}
         title={
           <Space>
-            <BellOutlined style={{ color: '#f59e0b' }} />
+            <BellOutlined style={{ color: TONS_STATUT.alerte.couleur }} />
             Enregistrer une relance — {relModalFact?.numero}
           </Space>
         }
